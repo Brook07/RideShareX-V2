@@ -20,7 +20,7 @@ from django.contrib import admin
 from django.urls import path
 
 urlpatterns = [
-    # Your API and admin URLs
+    path('admin/', admin.site.urls),
 ]
 
 if settings.DEBUG:
