@@ -47,8 +47,9 @@ def user_payload(user):
 	}
 
 
-def auth_payload(user, refresh=None):
-	refresh = refresh or RefreshToken.for_user(user)
+def auth_payload(user, remember=True):
+	refresh = RefreshToken.for_user(user)
+	refresh['remember_session'] = remember
 	return {
 		'access': str(refresh.access_token),
 		'user': user_payload(user),
@@ -56,16 +57,16 @@ def auth_payload(user, refresh=None):
 	}
 
 
-def set_refresh_cookie(response, token):
-	response.set_cookie(
-		REFRESH_COOKIE_NAME,
-		token,
-		max_age=int(api_settings.REFRESH_TOKEN_LIFETIME.total_seconds()),
-		httponly=True,
-		secure=not settings.DEBUG,
-		samesite='Lax',
-		path='/api/auth/',
-	)
+def set_refresh_cookie(response, token, remember=True):
+	cookie_options = {
+		'httponly': True,
+		'secure': not settings.DEBUG,
+		'samesite': 'Lax',
+		'path': '/api/auth/',
+	}
+	if remember:
+		cookie_options['max_age'] = int(api_settings.REFRESH_TOKEN_LIFETIME.total_seconds())
+	response.set_cookie(REFRESH_COOKIE_NAME, token, **cookie_options)
 	return response
 
 
@@ -89,11 +90,11 @@ def email_conflict_response():
 	)
 
 
-def issue_google_registration_otp(challenge, now):
+def issue_otp(challenge, now, subject, message):
 	code = f'{secrets.randbelow(1_000_000):06d}'
 	send_mail(
-		'Your RideShareX verification code',
-		f'Your RideShareX verification code is {code}. It expires in 10 minutes.',
+		subject,
+		message.format(code=code),
 		settings.DEFAULT_FROM_EMAIL,
 		[challenge.email],
 		fail_silently=False,
@@ -103,6 +104,37 @@ def issue_google_registration_otp(challenge, now):
 	challenge.last_sent_at = now
 	challenge.send_count += 1
 	challenge.save(update_fields=['otp_hash', 'expires_at', 'last_sent_at', 'send_count'])
+
+
+def issue_challenge_otp(challenge, now):
+	if challenge.purpose == 'password_reset':
+		user_exists = User.objects.filter(email=challenge.email, is_active=True).exists()
+		if not user_exists:
+			code = f'{secrets.randbelow(1_000_000):06d}'
+			challenge.otp_hash = make_password(code)
+			challenge.expires_at = now + OTP_TTL
+			challenge.last_sent_at = now
+			challenge.send_count += 1
+			challenge.save(update_fields=['otp_hash', 'expires_at', 'last_sent_at', 'send_count'])
+			return
+		issue_otp(
+			challenge,
+			now,
+			'Reset your RideShareX password',
+			'Your RideShareX password reset code is {code}. It expires in 10 minutes.',
+		)
+		return
+
+	if challenge.purpose == 'google_registration':
+		subject = 'Your RideShareX verification code'
+	else:
+		subject = 'Verify your RideShareX email'
+	issue_otp(
+		challenge,
+		now,
+		subject,
+		'Your RideShareX verification code is {code}. It expires in 10 minutes.',
+	)
 
 
 def email_delivery_error():
@@ -127,8 +159,21 @@ def google_registration_response(challenge, now):
 		'verification_required': True,
 		'challenge_id': str(challenge.pk),
 		'email': challenge.email,
+		'purpose': challenge.purpose,
 		'resend_after': max(0, int((resend_at - now).total_seconds()) + 1),
 	})
+
+
+def email_registration_response(challenge, now):
+	return google_registration_response(challenge, now)
+
+
+def password_reset_response(challenge):
+	return Response({
+		'detail': 'If an account exists for that email, a verification code has been sent.',
+		'challenge_id': str(challenge.pk),
+		'purpose': challenge.purpose,
+	}, status=status.HTTP_202_ACCEPTED)
 
 
 def reset_otp_window_if_expired(challenge, now):
@@ -145,13 +190,36 @@ def otp_window_retry_after(challenge, now):
 	return max(1, int((challenge.window_started_at + OTP_WINDOW - now).total_seconds()) + 1)
 
 
-def auth_response(user, response_status=status.HTTP_200_OK):
-	payload = auth_payload(user)
+def verify_challenge_otp(challenge, otp, now):
+	if challenge.expires_at <= now:
+		return Response({'detail': 'The verification code expired. Request a new code.'}, status=status.HTTP_410_GONE)
+	if challenge.attempts >= OTP_MAX_ATTEMPTS:
+		return otp_rate_limit_response(
+			'Too many incorrect codes. Request a new code later.',
+			otp_window_retry_after(challenge, now),
+		)
+	if not check_password(otp, challenge.otp_hash):
+		challenge.attempts += 1
+		challenge.save(update_fields=['attempts'])
+		if challenge.attempts >= OTP_MAX_ATTEMPTS:
+			return otp_rate_limit_response(
+				'Too many incorrect codes. Request a new code later.',
+				otp_window_retry_after(challenge, now),
+			)
+		return Response({
+			'detail': 'That verification code is incorrect.',
+			'attempts_remaining': OTP_MAX_ATTEMPTS - challenge.attempts,
+		}, status=status.HTTP_400_BAD_REQUEST)
+	return None
+
+
+def auth_response(user, response_status=status.HTTP_200_OK, remember=True):
+	payload = auth_payload(user, remember=remember)
 	response = Response(
 		{'access': payload['access'], 'user': payload['user']},
 		status=response_status,
 	)
-	return set_refresh_cookie(response, payload['refresh'])
+	return set_refresh_cookie(response, payload['refresh'], remember=remember)
 
 
 class RegisterView(APIView):
@@ -167,6 +235,8 @@ class RegisterView(APIView):
 			return Response({'email': ['Enter a valid email address.']}, status=status.HTTP_400_BAD_REQUEST)
 		if not isinstance(password, str) or not password:
 			return Response({'password': ['Enter a password.']}, status=status.HTTP_400_BAD_REQUEST)
+		if User.objects.filter(email=email).exists():
+			return email_conflict_response()
 
 		name_parts = name.split(maxsplit=1)
 		user = User(
@@ -180,24 +250,95 @@ class RegisterView(APIView):
 		except DjangoValidationError as error:
 			return Response({'password': error.messages}, status=status.HTTP_400_BAD_REQUEST)
 
+		now = timezone.now()
+		GoogleRegistrationChallenge.objects.filter(created_at__lt=now - timedelta(days=1)).delete()
+		challenge = GoogleRegistrationChallenge.objects.filter(
+			email=email,
+			purpose='email_registration',
+		).first()
+		if challenge is not None:
+			if reset_otp_window_if_expired(challenge, now):
+				challenge.save(update_fields=['window_started_at', 'send_count', 'attempts', 'last_sent_at'])
+			elif challenge.last_sent_at:
+				challenge.name = name
+				challenge.password_hash = make_password(password)
+				challenge.save(update_fields=['name', 'password_hash'])
+				return email_registration_response(challenge, now)
+		else:
+			challenge = GoogleRegistrationChallenge.objects.create(
+				email=email,
+				purpose='email_registration',
+				name=name,
+				password_hash=make_password(password),
+				otp_hash='',
+				expires_at=now,
+				window_started_at=now,
+			)
+		challenge.name = name
+		challenge.password_hash = make_password(password)
+		challenge.save(update_fields=['name', 'password_hash'])
+		try:
+			issue_otp(
+				challenge,
+				now,
+				'Verify your RideShareX email',
+				'Your RideShareX verification code is {code}. It expires in 10 minutes.',
+			)
+		except (OSError, smtplib.SMTPException) as error:
+			logger.warning('Email registration OTP delivery failed (%s)', type(error).__name__)
+			return email_delivery_error()
+		return Response({
+			'verification_required': True,
+			'challenge_id': str(challenge.pk),
+			'email': challenge.email,
+			'purpose': challenge.purpose,
+			'resend_after': int(OTP_RESEND_COOLDOWN.total_seconds()),
+		}, status=status.HTTP_202_ACCEPTED)
+
+
+class EmailRegistrationCompleteView(APIView):
+	permission_classes = [AllowAny]
+
+	def post(self, request):
+		otp = str(request.data.get('otp', '')).strip()
+		if len(otp) != 6 or not otp.isdigit():
+			return Response({'otp': ['Enter the six-digit verification code.']}, status=status.HTTP_400_BAD_REQUEST)
+		try:
+			challenge_id = UUID(str(request.data.get('challenge_id', '')))
+		except (TypeError, ValueError, AttributeError):
+			return Response({'detail': 'This verification session is invalid.'}, status=status.HTTP_400_BAD_REQUEST)
+
+		now = timezone.now()
 		try:
 			with transaction.atomic():
-				user = User.objects.create_user(
-					username=email,
-					email=email,
-					first_name=name_parts[0],
-					last_name=name_parts[1] if len(name_parts) > 1 else '',
-					password=password,
+				challenge = GoogleRegistrationChallenge.objects.select_for_update().get(
+					pk=challenge_id,
+					purpose='email_registration',
 				)
+				otp_error = verify_challenge_otp(challenge, otp, now)
+				if otp_error:
+					return otp_error
+				if not challenge.password_hash:
+					return Response({'detail': 'This verification session has expired.'}, status=status.HTTP_410_GONE)
+				if User.objects.filter(email=challenge.email).exists():
+					return email_conflict_response()
+				name_parts = challenge.name.split(maxsplit=1)
+				user = User.objects.create_user(
+					username=challenge.email,
+					email=challenge.email,
+					first_name=name_parts[0] if name_parts else '',
+					last_name=name_parts[1] if len(name_parts) > 1 else '',
+					password=None,
+				)
+				user.password = challenge.password_hash
+				user.is_verified = True
+				user.save(update_fields=['password', 'is_verified'])
+				challenge.delete()
+		except GoogleRegistrationChallenge.DoesNotExist:
+			return Response({'detail': 'This verification session has expired.'}, status=status.HTTP_410_GONE)
 		except IntegrityError:
 			return email_conflict_response()
-
-		payload = auth_payload(user)
-		response = Response(
-			{'access': payload['access'], 'user': payload['user']},
-			status=status.HTTP_201_CREATED,
-		)
-		return set_refresh_cookie(response, payload['refresh'])
+		return auth_response(user, status.HTTP_201_CREATED)
 
 
 class LoginView(APIView):
@@ -212,9 +353,10 @@ class LoginView(APIView):
 				{'detail': 'Invalid email or password.'},
 				status=status.HTTP_401_UNAUTHORIZED,
 			)
-		payload = auth_payload(user)
+		remember = request.data.get('remember_me') in (True, 'true', '1', 'on')
+		payload = auth_payload(user, remember=remember)
 		response = Response({'access': payload['access'], 'user': payload['user']})
-		return set_refresh_cookie(response, payload['refresh'])
+		return set_refresh_cookie(response, payload['refresh'], remember=remember)
 
 
 class GoogleLoginView(APIView):
@@ -305,7 +447,7 @@ class GoogleLoginView(APIView):
 			)
 
 		try:
-			issue_google_registration_otp(challenge, now)
+			issue_challenge_otp(challenge, now)
 		except (OSError, smtplib.SMTPException) as error:
 			logger.warning('Google OTP email delivery failed (%s)', type(error).__name__)
 			return email_delivery_error()
@@ -341,11 +483,91 @@ class GoogleRegistrationResendView(APIView):
 						int(cooldown.total_seconds()) + 1,
 					)
 			try:
-				issue_google_registration_otp(challenge, now)
+				issue_challenge_otp(challenge, now)
 			except (OSError, smtplib.SMTPException) as error:
-				logger.warning('Google OTP email delivery failed (%s)', type(error).__name__)
+				logger.warning('OTP email delivery failed (%s)', type(error).__name__)
+				if challenge.purpose == 'password_reset':
+					return password_reset_response(challenge)
 				return email_delivery_error()
+		if challenge.purpose == 'password_reset':
+			return password_reset_response(challenge)
 		return Response({'detail': 'A new verification code was sent.', 'resend_after': int(OTP_RESEND_COOLDOWN.total_seconds())})
+
+
+class PasswordResetRequestView(APIView):
+	permission_classes = [AllowAny]
+
+	def post(self, request):
+		email = str(request.data.get('email', '')).strip().lower()
+		if not validate_email(email):
+			return Response({'email': ['Enter a valid email address.']}, status=status.HTTP_400_BAD_REQUEST)
+
+		now = timezone.now()
+		GoogleRegistrationChallenge.objects.filter(created_at__lt=now - timedelta(days=1)).delete()
+		challenge = GoogleRegistrationChallenge.objects.filter(
+			email=email,
+			purpose='password_reset',
+		).first()
+		if challenge is not None:
+			window_reset = reset_otp_window_if_expired(challenge, now)
+			if window_reset:
+				challenge.save(update_fields=['window_started_at', 'send_count', 'attempts', 'last_sent_at'])
+			elif challenge.last_sent_at:
+				return password_reset_response(challenge)
+		else:
+			challenge = GoogleRegistrationChallenge.objects.create(
+				email=email,
+				purpose='password_reset',
+				otp_hash='',
+				expires_at=now,
+				window_started_at=now,
+			)
+
+		try:
+			issue_challenge_otp(challenge, now)
+		except (OSError, smtplib.SMTPException) as error:
+			logger.warning('Password reset OTP email delivery failed (%s)', type(error).__name__)
+		return password_reset_response(challenge)
+
+
+class PasswordResetCompleteView(APIView):
+	permission_classes = [AllowAny]
+
+	def post(self, request):
+		otp = str(request.data.get('otp', '')).strip()
+		password = request.data.get('password', '')
+		if len(otp) != 6 or not otp.isdigit():
+			return Response({'otp': ['Enter the six-digit verification code.']}, status=status.HTTP_400_BAD_REQUEST)
+		if not isinstance(password, str) or not password:
+			return Response({'password': ['Enter a new password.']}, status=status.HTTP_400_BAD_REQUEST)
+		try:
+			challenge_id = UUID(str(request.data.get('challenge_id', '')))
+		except (TypeError, ValueError, AttributeError):
+			return Response({'detail': 'This verification session is invalid.'}, status=status.HTTP_400_BAD_REQUEST)
+
+		now = timezone.now()
+		try:
+			with transaction.atomic():
+				challenge = GoogleRegistrationChallenge.objects.select_for_update().get(
+					pk=challenge_id,
+					purpose='password_reset',
+				)
+				otp_error = verify_challenge_otp(challenge, otp, now)
+				if otp_error:
+					return otp_error
+				user = User.objects.filter(email=challenge.email, is_active=True).first()
+				if user is None:
+					return Response({'detail': 'The code is invalid or expired. Request a new code.'}, status=status.HTTP_400_BAD_REQUEST)
+				try:
+					validate_password(password, user=user)
+				except DjangoValidationError as error:
+					return Response({'password': error.messages}, status=status.HTTP_400_BAD_REQUEST)
+				user.set_password(password)
+				user.save(update_fields=['password'])
+				challenge.delete()
+		except GoogleRegistrationChallenge.DoesNotExist:
+			return Response({'detail': 'The code is invalid or expired. Request a new code.'}, status=status.HTTP_400_BAD_REQUEST)
+		return auth_response(user)
 
 
 class GoogleRegistrationCompleteView(APIView):
@@ -371,7 +593,10 @@ class GoogleRegistrationCompleteView(APIView):
 		now = timezone.now()
 		try:
 			with transaction.atomic():
-				challenge = GoogleRegistrationChallenge.objects.select_for_update().get(pk=challenge_id)
+				challenge = GoogleRegistrationChallenge.objects.select_for_update().get(
+					pk=challenge_id,
+					purpose='google_registration',
+				)
 				if challenge.expires_at <= now:
 					return Response({'detail': 'The verification code expired. Request a new code.'}, status=status.HTTP_410_GONE)
 				if challenge.attempts >= OTP_MAX_ATTEMPTS:
@@ -439,6 +664,7 @@ class RefreshView(APIView):
 
 		try:
 			old_refresh = RefreshToken(refresh_token)
+			remember = old_refresh.get('remember_session', True)
 			user = User.objects.get(pk=old_refresh['user_id'], is_active=True)
 			serializer = TokenRefreshSerializer(data={'refresh': refresh_token})
 			if not serializer.is_valid():
@@ -451,7 +677,7 @@ class RefreshView(APIView):
 		response = Response({'access': serializer.validated_data['access'], 'user': user_payload(user)})
 		rotated_refresh = serializer.validated_data.get('refresh')
 		if rotated_refresh:
-			set_refresh_cookie(response, rotated_refresh)
+			set_refresh_cookie(response, rotated_refresh, remember=remember)
 		return response
 
 

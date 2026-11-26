@@ -5,7 +5,8 @@ This guide explains how to make the current React signup/signin screens work wit
 ## Current State
 
 - The React signup and signin forms call the Django API; Google sign-in sends its ID token to Django for verification.
-- The API provides registration, login, Google login, Google OTP resend/completion, current-user, refresh, and logout endpoints under `/api/auth/`.
+- The API provides email signup/verification, login, Google sign-in/registration, OTP resend, password reset, current-user, refresh, and logout endpoints under `/api/auth/`.
+- Local email registration creates an account only after email OTP verification; pending passwords are stored as hashes.
 - New Google users must verify a six-digit email code before their RideShareX account is created. Existing users are linked to the verified Google subject and signed in directly.
 - Access tokens stay in React memory. Rotating refresh tokens are stored in an HttpOnly cookie and revoked on logout.
 - User email, Google subject, and pending OTP challenge fields are migrated in `backend/apps/accounts/migrations/`.
@@ -19,7 +20,7 @@ React form or Google button
         ▼
 Django REST API validates the request
         │
-        ├── local: Django create_user() hashes the password
+        ├── local: validate and hash password, send OTP, create user after verification
   └── Google: verify ID token; existing user signs in
         new user verifies a mailed OTP, then supplies name/password
         │
@@ -97,7 +98,7 @@ MIDDLEWARE = [
 GOOGLE_OAUTH_CLIENT_ID = os.environ['GOOGLE_OAUTH_CLIENT_ID']
 ```
 
-4. Keep the existing `AUTH_USER_MODEL` setting. Configure JWT authentication as the default. Public endpoints include registration, login, Google sign-in/OTP completion/resend, refresh, and logout; `/me/` remains authenticated:
+4. Keep the existing `AUTH_USER_MODEL` setting. Configure JWT authentication as the default. Public endpoints include signup/verification, login, Google sign-in/registration, OTP resend, password reset, refresh, and logout; `/me/` remains authenticated:
 
 ```python
 from datetime import timedelta
@@ -145,8 +146,12 @@ Suggested routes in `backend/config/urls.py`:
 
 | Method | Route | Purpose | Public? |
 | --- | --- | --- | --- |
-| `POST` | `/api/auth/register/` | Create email/password account | Yes |
+| `POST` | `/api/auth/register/` | Validate signup and send email OTP | Yes |
+| `POST` | `/api/auth/register/verify/` | Verify email OTP and create account | Yes, challenge ID required |
 | `POST` | `/api/auth/login/` | Verify email/password | Yes |
+| `POST` | `/api/auth/password/forgot/` | Request password reset OTP | Yes |
+| `POST` | `/api/auth/password/reset/` | Verify OTP and update password | Yes, challenge ID required |
+| `POST` | `/api/auth/otp/resend/` | Resend an OTP | Yes, challenge ID required |
 | `POST` | `/api/auth/google/` | Verify Google credential; sign in existing user or send new-user OTP | Yes |
 | `POST` | `/api/auth/google/resend/` | Resend a new-user verification code | Yes, challenge ID required |
 | `POST` | `/api/auth/google/complete/` | Verify OTP and create/link a new Google account | Yes, challenge ID required |
@@ -154,7 +159,7 @@ Suggested routes in `backend/config/urls.py`:
 | `POST` | `/api/auth/refresh/` | Issue a new access token | Yes, refresh credential required |
 | `POST` | `/api/auth/logout/` | Revoke/clear refresh session | Yes, refresh credential required |
 
-Registration should validate all fields on the server, call Django's `validate_password`, and create users through the manager so passwords are hashed:
+Registration should validate all fields on the server and call Django's `validate_password`. It stores a Django password hash in a short-lived OTP challenge; `/api/auth/register/verify/` creates the user only after the email code is verified:
 
 ```python
 User.objects.create_user(
@@ -162,11 +167,13 @@ User.objects.create_user(
     email=email,
     first_name=first_name,
     last_name=last_name,
-    password=password,
+    password=password,  # Only after successful OTP verification
 )
 ```
 
 Normalize emails with `strip().lower()`. Return `409 Conflict` for an already-used email and never return the `password` field. The `confirm` password and terms checkbox are frontend concerns; the backend still validates name, email, and password.
+
+Password reset uses `/api/auth/password/forgot/` and `/api/auth/password/reset/`. The request endpoint returns the same response for known and unknown emails. OTPs expire after 10 minutes, allow five guesses, and are limited to four sends per 15-minute window with a 60-second resend cooldown.
 
 For login, use Django authentication rather than comparing password strings:
 
@@ -275,7 +282,10 @@ Wrap the auth routes with `GoogleOAuthProvider` using `import.meta.env.VITE_GOOG
 Use the same fetch pattern in the existing form submit handlers, replacing the timeout/success placeholder:
 
 - Sign up: `POST /api/auth/register/` with `{ name, email, password }`.
+- Verify local signup: `POST /api/auth/register/verify/` with `{ challenge_id, otp }`.
 - Sign in: `POST /api/auth/login/` with `{ email, password }`.
+- Forgot password: `POST /api/auth/password/forgot/` with `{ email }`, then `POST /api/auth/password/reset/` with `{ challenge_id, otp, password }`.
+- Resend any OTP: `POST /api/auth/otp/resend/` with `{ challenge_id }`.
 - New Google registration: `POST /api/auth/google/complete/` with `{ challenge_id, otp, name, password }`; resend with `POST /api/auth/google/resend/` and `{ challenge_id }`.
 - On `201`/`200`, store the returned safe user profile in an `AuthContext`, keep the access token in memory, and navigate to the next page.
 - On non-2xx responses, display the backend's safe validation message inline. Never display raw stack traces.
@@ -301,17 +311,18 @@ The Django API routes must use the same `/api/...` prefix. In production, config
 1. Confirm PostgreSQL is running and the values in `backend/.env` are correct.
 2. Run `python manage.py migrate` and start Django with `python manage.py runserver` from `backend/`.
 3. Start React with `npm run dev` from `frontend/`; confirm the proxy target and Google authorized origin match the actual frontend URL. Vite may choose another port if `5173` is busy.
-4. Register with a new email. Confirm the API responds `201`, a user row appears in PostgreSQL, and the database `password` value is a Django hash, not the submitted password.
+4. Register with a new email. Confirm the API responds `202`, sends an OTP, and creates no account until verification. Then confirm the API responds `201` and the stored password is a Django hash.
 5. Sign out and sign in with the same credentials. Confirm an incorrect password returns `401` and creates no session.
 6. Sign in with Google. Confirm an existing user is signed in directly. For a new email, confirm an OTP is sent, no account is created before verification, invalid/expired codes are rejected, and successful verification creates exactly one linked account.
-7. Check protected endpoints reject requests without an access token and accept `Authorization: Bearer ...` with a valid token.
+7. Request a password reset for both a registered and unregistered email. Confirm responses are indistinguishable, then verify a valid code changes the registered user's password.
+8. Check protected endpoints reject requests without an access token and accept `Authorization: Bearer ...` with a valid token.
 
 ## Production Checklist
 
 - Replace the checked-in development `SECRET_KEY`, set `DEBUG=False`, configure `ALLOWED_HOSTS`, and use HTTPS.
 - Keep Google client secrets and database credentials on the server; rotate any credential that has been committed or shared.
-- Validate passwords, rate-limit registration/login/Google endpoints, use generic login failure messages, and log security events without logging tokens or passwords.
+- Validate passwords, rate-limit authentication/OTP endpoints, use generic login and reset-request messages, and log security events without logging tokens, OTPs, passwords, or email addresses.
 - Return only necessary profile fields; do not serialize the model wholesale.
 - Enforce unique normalized emails and Google `sub` values at the database level.
 - Configure CORS/CSRF intentionally; do not use wildcard origins with credentials.
-- Set up account recovery and email verification before treating email/password accounts as production-ready.
+- Confirm SMTP credentials and deliverability, and use email verification and account recovery before treating email/password accounts as production-ready.

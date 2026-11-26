@@ -39,10 +39,19 @@ class User(AbstractUser):
 
 
 class GoogleRegistrationChallenge(models.Model):
+    PURPOSE_CHOICES = [
+        ('google_registration', 'Google registration'),
+        ('email_registration', 'Email registration'),
+        ('password_reset', 'Password reset'),
+    ]
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     email = models.EmailField()
-    google_sub = models.CharField(max_length=255, unique=True)
+    google_sub = models.CharField(max_length=255, unique=True, null=True, blank=True)
     google_picture_url = models.URLField(max_length=500, blank=True)
+    purpose = models.CharField(max_length=32, choices=PURPOSE_CHOICES, default='google_registration')
+    name = models.CharField(max_length=150, blank=True)
+    password_hash = models.CharField(max_length=128, blank=True)
     otp_hash = models.CharField(max_length=128)
     created_at = models.DateTimeField(auto_now_add=True)
     window_started_at = models.DateTimeField(default=timezone.now)

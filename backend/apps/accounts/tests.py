@@ -3,6 +3,7 @@ import smtplib
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.contrib.auth.hashers import check_password
 from django.core import mail
 from django.test import override_settings
 from django.utils import timezone
@@ -26,17 +27,45 @@ class AccountAuthTests(APITestCase):
 			format='json',
 		)
 
-	def test_registration_hashes_password_and_sets_refresh_cookie(self):
+	def test_registration_sends_otp_without_creating_user(self):
 		response = self.register()
+
+		self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+		self.assertTrue(response.data['verification_required'])
+		self.assertFalse(User.objects.filter(email='rider@example.com').exists())
+		challenge = GoogleRegistrationChallenge.objects.get(pk=response.data['challenge_id'])
+		self.assertNotEqual(challenge.password_hash, self.password)
+		self.assertTrue(check_password(self.password, challenge.password_hash))
+		self.assertEqual(len(mail.outbox), 1)
+
+	def complete_email_registration(self, response):
+		return self.client.post('/api/auth/register/verify/', {
+			'challenge_id': response.data['challenge_id'],
+			'otp': re.search(r'code is (\d{6})', mail.outbox[-1].body).group(1),
+		}, format='json')
+
+	def test_registration_creates_user_only_after_verified_otp(self):
+		pending = self.register()
+		response = self.complete_email_registration(pending)
 
 		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 		user = User.objects.get(email='rider@example.com')
 		self.assertTrue(user.check_password(self.password))
-		self.assertNotIn('password', response.data)
+		self.assertTrue(user.is_verified)
 		self.assertTrue(response.cookies['ridesharex_refresh']['httponly'])
 
+	def test_registration_does_not_create_user_for_invalid_otp(self):
+		pending = self.register()
+		response = self.client.post('/api/auth/register/verify/', {
+			'challenge_id': pending.data['challenge_id'],
+			'otp': '000001',
+		}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertFalse(User.objects.filter(email='rider@example.com').exists())
+
 	def test_registration_rejects_duplicate_email(self):
-		self.register()
+		User.objects.create_user(username='rider@example.com', email='rider@example.com', password=self.password)
 
 		response = self.register()
 
@@ -53,21 +82,73 @@ class AccountAuthTests(APITestCase):
 		self.assertIn('password', response.data)
 		self.assertFalse(User.objects.filter(email='rider@example.com').exists())
 
+	def test_password_reset_uses_otp_and_does_not_disclose_account_existence(self):
+		user = User.objects.create_user(
+			username='rider@example.com',
+			email='rider@example.com',
+			password=self.password,
+		)
+		known_response = self.client.post(
+			'/api/auth/password/forgot/',
+			{'email': 'rider@example.com'},
+			format='json',
+		)
+		unknown_response = self.client.post(
+			'/api/auth/password/forgot/',
+			{'email': 'unknown@example.com'},
+			format='json',
+		)
+
+		self.assertEqual(known_response.data['detail'], unknown_response.data['detail'])
+		self.assertEqual(known_response.status_code, status.HTTP_202_ACCEPTED)
+		self.assertEqual(unknown_response.status_code, status.HTTP_202_ACCEPTED)
+		self.assertEqual(len(mail.outbox), 1)
+		otp = re.search(r'code is (\d{6})', mail.outbox[0].body).group(1)
+		reset = self.client.post('/api/auth/password/reset/', {
+			'challenge_id': known_response.data['challenge_id'],
+			'otp': otp,
+			'password': 'NewRide!8572',
+		}, format='json')
+
+		self.assertEqual(reset.status_code, status.HTTP_200_OK)
+		user.refresh_from_db()
+		self.assertFalse(user.check_password(self.password))
+		self.assertTrue(user.check_password('NewRide!8572'))
+
 	def test_login_and_protected_profile(self):
-		self.register()
+		self.complete_email_registration(self.register())
 		response = self.client.post(
 			'/api/auth/login/',
-			{'email': 'RIDER@example.com', 'password': self.password},
+			{'email': 'RIDER@example.com', 'password': self.password, 'remember_me': True},
 			format='json',
 		)
 
 		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertEqual(response.cookies['ridesharex_refresh']['max-age'], 604800)
 		self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {response.data['access']}")
 		profile = self.client.get('/api/auth/me/')
 		self.assertEqual(profile.data['user']['email'], 'rider@example.com')
 
+	def test_login_without_remember_me_uses_session_cookie(self):
+		self.complete_email_registration(self.register())
+		response = self.client.post(
+			'/api/auth/login/',
+			{'email': 'rider@example.com', 'password': self.password, 'remember_me': False},
+			format='json',
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertEqual(response.cookies['ridesharex_refresh']['max-age'], '')
+		refreshed = self.client.post(
+			'/api/auth/refresh/',
+			{},
+			HTTP_ORIGIN='http://localhost:5173',
+		)
+		self.assertEqual(refreshed.status_code, status.HTTP_200_OK)
+		self.assertEqual(refreshed.cookies['ridesharex_refresh']['max-age'], '')
+
 	def test_refresh_rotates_cookie_and_logout_revokes_it(self):
-		registration = self.register()
+		registration = self.complete_email_registration(self.register())
 		original_refresh = registration.cookies['ridesharex_refresh'].value
 		origin = {'HTTP_ORIGIN': 'http://localhost:5173'}
 

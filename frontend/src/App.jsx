@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google'
 import './App.css'
 
-const routes = { signIn: '/signin', signUp: '/signup' }
+const routes = { signIn: '/signin', signUp: '/signup', forgotPassword: '/forgot-password' }
 const accountRoute = '/account'
 const copyrightYear = new Date().getFullYear()
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
@@ -214,7 +214,8 @@ function SignUp({ navigate, onAuthenticated, onVerificationRequired, googleConfi
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: values.name.trim(), email: values.email.trim(), password: values.password }),
       })
-      onAuthenticated(data)
+      if (data.verification_required) onVerificationRequired(data)
+      else onAuthenticated(data)
     } catch (error) {
       const fieldErrors = Object.fromEntries(['name', 'email', 'password'].flatMap((field) => {
         const messages = error.fieldErrors?.[field]
@@ -276,7 +277,7 @@ function SignIn({ navigate, onAuthenticated, onVerificationRequired, googleConfi
       const data = await authRequest('login/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: values.email.trim(), password: values.password }),
+        body: JSON.stringify({ email: values.email.trim(), password: values.password, remember_me: remember }),
       })
       onAuthenticated(data)
     } catch (error) {
@@ -294,7 +295,7 @@ function SignIn({ navigate, onAuthenticated, onVerificationRequired, googleConfi
         <AuthInput id="signin-email" label="Email address" icon="mail" type="email" value={values.email} onChange={update('email')} autoComplete="email" placeholder="you@example.com" error={errors.email} />
         <AuthInput id="signin-password" label="Password" icon="lock" type={showPassword ? 'text' : 'password'} value={values.password} onChange={update('password')} autoComplete="current-password" placeholder="Enter your password" error={errors.password} trailing={<PasswordToggle id="signin-password" visible={showPassword} onToggle={() => setShowPassword((visible) => !visible)} />} />
       </div>
-      <div className="signin-options"><label className="check-label"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} /><span className="custom-check" /> <span>Remember me</span></label><button className="text-link" type="button" onClick={() => setNotice('Password recovery will be available when authentication is connected.')}>Forgot password?</button></div>
+      <div className="signin-options"><label className="check-label"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} /><span className="custom-check" /> <span>Remember me</span></label><button className="text-link" type="button" onClick={(event) => navigate(event, routes.forgotPassword)}>Forgot password?</button></div>
       <button className="primary-button" type="submit" disabled={!validForm || isSubmitting}>{isSubmitting ? <><span className="button-spinner" aria-hidden="true" /> Signing in…</> : <>Sign In <span className="button-arrow" aria-hidden="true">↗</span></>}</button>
     </form>
     <Divider /><GoogleAuthControl configured={googleConfigured} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} onError={setNotice} />
@@ -400,10 +401,143 @@ function GoogleRegistration({ challenge, onAuthenticated, onCancel }) {
   </div></AuthLayout>
 }
 
+function ForgotPassword({ navigate, onVerificationRequired }) {
+  const [email, setEmail] = useState('')
+  const [notice, setNotice] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  async function submit(event) {
+    event.preventDefault()
+    if (!isValidEmail(email)) {
+      setNotice('Enter a valid email address.')
+      return
+    }
+    setIsSubmitting(true)
+    setNotice('')
+    try {
+      const data = await authRequest('password/forgot/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      })
+      onVerificationRequired({ ...data, email: email.trim(), purpose: 'password_reset' })
+    } catch (error) {
+      setNotice(error.message)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  return <AuthLayout><div className="auth-card signin-card">
+    <div className="eyebrow"><span /> ACCOUNT RECOVERY</div>
+    <h1>Reset your password</h1>
+    <p className="intro">Enter your account email. If it’s registered, we’ll send a verification code.</p>
+    <form className="google-registration-form" onSubmit={submit} noValidate>
+      <AuthInput id="forgot-email" label="Email address" icon="mail" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" placeholder="you@example.com" />
+      <button className="primary-button" type="submit" disabled={!email.trim() || isSubmitting}>
+        {isSubmitting ? <><span className="button-spinner" aria-hidden="true" /> Sending code…</> : <>Send verification code <span className="button-arrow" aria-hidden="true">↗</span></>}
+      </button>
+    </form>
+    {notice && <p className="form-notice form-notice-error" role="alert">{notice}</p>}
+    <p className="switch-copy"><a href={routes.signIn} onClick={(event) => navigate(event, routes.signIn)}>Back to sign in</a></p>
+  </div></AuthLayout>
+}
+
+function EmailOtpVerification({ challenge, onAuthenticated, onCancel }) {
+  const [otp, setOtp] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordError, setPasswordError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [resendSeconds, setResendSeconds] = useState(challenge.resend_after || 60)
+  const isPasswordReset = challenge.purpose === 'password_reset'
+  const passwordValid = getPasswordChecks(password).every((check) => check.valid)
+
+  useEffect(() => {
+    if (resendSeconds <= 0) return undefined
+    const timer = window.setTimeout(() => setResendSeconds((seconds) => Math.max(0, seconds - 1)), 1000)
+    return () => window.clearTimeout(timer)
+  }, [resendSeconds])
+
+  async function submit(event) {
+    event.preventDefault()
+    if (isPasswordReset && password !== confirmPassword) {
+      setPasswordError('Passwords do not match.')
+      return
+    }
+    setIsSubmitting(true)
+    setNotice('')
+    setPasswordError('')
+    const endpoint = isPasswordReset ? 'password/reset/' : 'register/verify/'
+    const body = isPasswordReset
+      ? { challenge_id: challenge.challenge_id, otp, password }
+      : { challenge_id: challenge.challenge_id, otp }
+    try {
+      const data = await authRequest(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      onAuthenticated(data)
+    } catch (error) {
+      const messages = error.fieldErrors?.password
+      if (messages) setPasswordError(Array.isArray(messages) ? messages.join(' ') : messages)
+      else setNotice(error.message)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  async function resendCode() {
+    setNotice('')
+    try {
+      const data = await authRequest('otp/resend/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challenge_id: challenge.challenge_id }),
+      })
+      setResendSeconds(data.resend_after || 60)
+      if (!isPasswordReset) setNotice(data.detail)
+    } catch (error) {
+      if (error.retryAfter) setResendSeconds(error.retryAfter)
+      setNotice(error.message)
+    }
+  }
+
+  return <AuthLayout><div className="auth-card google-registration-card">
+    <div className="eyebrow"><span /> {isPasswordReset ? 'SECURE ACCOUNT RECOVERY' : 'VERIFY YOUR EMAIL'}</div>
+    <h1>{isPasswordReset ? 'Choose a new password' : 'Verify your email'}</h1>
+    <p className="intro">Enter the six-digit code sent to <strong>{challenge.email}</strong>.</p>
+    <form className="google-registration-form" onSubmit={submit} noValidate>
+      <AuthInput id="email-otp" label="Verification code" icon="lock" type="text" value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} autoComplete="one-time-code" placeholder="6-digit code" />
+      {isPasswordReset && <>
+        <div className="password-field">
+          <AuthInput id="reset-password" label="New password" icon="lock" type="password" value={password} onChange={(event) => { setPassword(event.target.value); setPasswordError('') }} autoComplete="new-password" placeholder="Create a strong password" error={passwordError} />
+          <PasswordGuidance password={password} />
+        </div>
+        <AuthInput id="reset-password-confirm" label="Confirm new password" icon="lock" type="password" value={confirmPassword} onChange={(event) => { setConfirmPassword(event.target.value); setPasswordError('') }} autoComplete="new-password" placeholder="Re-enter your password" error={passwordError === 'Passwords do not match.' ? passwordError : ''} />
+      </>}
+      <div className="google-resend-row">
+        <span>Code expires in 10 minutes.</span>
+        <button className="text-link" type="button" onClick={resendCode} disabled={resendSeconds > 0}>
+          {resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend code'}
+        </button>
+      </div>
+      <button className="primary-button" type="submit" disabled={otp.length !== 6 || (isPasswordReset && (!passwordValid || !confirmPassword)) || isSubmitting}>
+        {isSubmitting ? <><span className="button-spinner" aria-hidden="true" /> Verifying…</> : <>{isPasswordReset ? 'Verify and reset password' : 'Verify and create account'} <span className="button-arrow" aria-hidden="true">↗</span></>}
+      </button>
+    </form>
+    {notice && <p className="form-notice form-notice-error" role="alert">{notice}</p>}
+    <p className="switch-copy"><button className="text-link" type="button" onClick={onCancel}>{isPasswordReset ? 'Back to sign in' : 'Back to sign up'}</button></p>
+  </div></AuthLayout>
+}
+
 function AuthApp({ googleConfigured }) {
   const [path, setPath] = useState(window.location.pathname)
   const [auth, setAuth] = useState(null)
-  const [googleChallenge, setGoogleChallenge] = useState(null)
+  const [verificationChallenge, setVerificationChallenge] = useState(null)
+  const [sessionChecking, setSessionChecking] = useState(true)
 
   useEffect(() => {
     let active = true
@@ -412,6 +546,9 @@ function AuthApp({ googleConfigured }) {
         if (active) setAuth(data)
       })
       .catch(() => {})
+      .finally(() => {
+        if (active) setSessionChecking(false)
+      })
     return () => { active = false }
   }, [])
 
@@ -437,6 +574,13 @@ function AuthApp({ googleConfigured }) {
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
+
+  useEffect(() => {
+    if (!sessionChecking && !auth && path === accountRoute) {
+      window.history.replaceState({}, '', routes.signIn)
+    }
+  }, [auth, path, sessionChecking])
+
   function navigate(event, nextPath) {
     if (event) event.preventDefault()
     window.history.pushState({}, '', nextPath)
@@ -445,15 +589,15 @@ function AuthApp({ googleConfigured }) {
   }
 
   function onAuthenticated(data) {
-    setGoogleChallenge(null)
+    setVerificationChallenge(null)
     setAuth(data)
     navigate(null, accountRoute)
   }
 
-  function onGoogleVerificationRequired(challenge) {
+  function onVerificationRequired(challenge) {
     setAuth(null)
-    setGoogleChallenge(challenge)
-    navigate(null, '/signup/google')
+    setVerificationChallenge(challenge)
+    navigate(null, challenge.purpose === 'google_registration' ? '/signup/google' : challenge.purpose === 'password_reset' ? '/forgot-password/verify' : '/signup/verify')
   }
 
   async function logout() {
@@ -462,12 +606,16 @@ function AuthApp({ googleConfigured }) {
     navigate(null, routes.signIn)
   }
 
+  if (path === accountRoute && sessionChecking) return <AuthLayout><p className="session-loading" role="status">Checking your session…</p></AuthLayout>
   if (auth?.user) return <AccountPage user={auth.user} onLogout={logout} />
   if (auth) return <AuthLayout><p className="session-loading" role="status">Loading your account…</p></AuthLayout>
-  if (googleChallenge) return <GoogleRegistration challenge={googleChallenge} onAuthenticated={onAuthenticated} onCancel={() => { setGoogleChallenge(null); navigate(null, routes.signIn) }} />
+  if (path === accountRoute) return <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />
+  if (verificationChallenge?.purpose === 'google_registration') return <GoogleRegistration challenge={verificationChallenge} onAuthenticated={onAuthenticated} onCancel={() => { setVerificationChallenge(null); navigate(null, routes.signIn) }} />
+  if (verificationChallenge) return <EmailOtpVerification challenge={verificationChallenge} onAuthenticated={onAuthenticated} onCancel={() => { setVerificationChallenge(null); navigate(null, verificationChallenge.purpose === 'password_reset' ? routes.signIn : routes.signUp) }} />
+  if (path === routes.forgotPassword) return <ForgotPassword navigate={navigate} onVerificationRequired={onVerificationRequired} />
   return path === routes.signIn
-    ? <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onGoogleVerificationRequired} googleConfigured={googleConfigured} />
-    : <SignUp navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onGoogleVerificationRequired} googleConfigured={googleConfigured} />
+    ? <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />
+    : <SignUp navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />
 }
 
 function App() {
