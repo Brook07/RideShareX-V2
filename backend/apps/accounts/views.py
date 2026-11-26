@@ -1,3 +1,472 @@
-from django.shortcuts import render
+import secrets
+import smtplib
+import logging
+from datetime import timedelta
+from uuid import UUID
 
-# Create your views here.
+from django.conf import settings
+from django.contrib.auth import authenticate
+from django.contrib.auth.hashers import check_password, make_password
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.mail import send_mail
+from django.db import IntegrityError, transaction
+from django.core.validators import EmailValidator
+from django.utils import timezone
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token
+from rest_framework import status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from .models import GoogleRegistrationChallenge, User
+
+REFRESH_COOKIE_NAME = 'ridesharex_refresh'
+OTP_TTL = timedelta(minutes=10)
+OTP_WINDOW = timedelta(minutes=15)
+OTP_RESEND_COOLDOWN = timedelta(seconds=60)
+OTP_MAX_SENDS = 4
+OTP_MAX_ATTEMPTS = 5
+email_validator = EmailValidator()
+logger = logging.getLogger(__name__)
+
+
+def user_payload(user):
+	return {
+		'id': user.pk,
+		'email': user.email,
+		'name': user.get_full_name().strip() or user.email,
+		'role': user.role,
+		'picture': user.google_picture_url or None,
+	}
+
+
+def auth_payload(user, refresh=None):
+	refresh = refresh or RefreshToken.for_user(user)
+	return {
+		'access': str(refresh.access_token),
+		'user': user_payload(user),
+		'refresh': str(refresh),
+	}
+
+
+def set_refresh_cookie(response, token):
+	response.set_cookie(
+		REFRESH_COOKIE_NAME,
+		token,
+		max_age=int(api_settings.REFRESH_TOKEN_LIFETIME.total_seconds()),
+		httponly=True,
+		secure=not settings.DEBUG,
+		samesite='Lax',
+		path='/api/auth/',
+	)
+	return response
+
+
+def request_has_trusted_origin(request):
+	origin = request.headers.get('Origin', '').rstrip('/')
+	return bool(origin) and origin in settings.CSRF_TRUSTED_ORIGINS
+
+
+def validate_email(email):
+	try:
+		email_validator(email)
+	except DjangoValidationError:
+		return False
+	return True
+
+
+def email_conflict_response():
+	return Response(
+		{'detail': 'An account with this email already exists.'},
+		status=status.HTTP_409_CONFLICT,
+	)
+
+
+def issue_google_registration_otp(challenge, now):
+	code = f'{secrets.randbelow(1_000_000):06d}'
+	send_mail(
+		'Your RideShareX verification code',
+		f'Your RideShareX verification code is {code}. It expires in 10 minutes.',
+		settings.DEFAULT_FROM_EMAIL,
+		[challenge.email],
+		fail_silently=False,
+	)
+	challenge.otp_hash = make_password(code)
+	challenge.expires_at = now + OTP_TTL
+	challenge.last_sent_at = now
+	challenge.send_count += 1
+	challenge.save(update_fields=['otp_hash', 'expires_at', 'last_sent_at', 'send_count'])
+
+
+def email_delivery_error():
+	return Response(
+		{'detail': 'We could not send your verification email. Please try again shortly.'},
+		status=status.HTTP_503_SERVICE_UNAVAILABLE,
+	)
+
+
+def otp_rate_limit_response(detail, retry_after):
+	response = Response(
+		{'detail': detail, 'retry_after': max(1, retry_after)},
+		status=status.HTTP_429_TOO_MANY_REQUESTS,
+	)
+	response['Retry-After'] = str(max(1, retry_after))
+	return response
+
+
+def google_registration_response(challenge, now):
+	resend_at = challenge.last_sent_at + OTP_RESEND_COOLDOWN if challenge.last_sent_at else now
+	return Response({
+		'verification_required': True,
+		'challenge_id': str(challenge.pk),
+		'email': challenge.email,
+		'resend_after': max(0, int((resend_at - now).total_seconds()) + 1),
+	})
+
+
+def reset_otp_window_if_expired(challenge, now):
+	if now - challenge.window_started_at < OTP_WINDOW:
+		return False
+	challenge.window_started_at = now
+	challenge.send_count = 0
+	challenge.attempts = 0
+	challenge.last_sent_at = None
+	return True
+
+
+def otp_window_retry_after(challenge, now):
+	return max(1, int((challenge.window_started_at + OTP_WINDOW - now).total_seconds()) + 1)
+
+
+def auth_response(user, response_status=status.HTTP_200_OK):
+	payload = auth_payload(user)
+	response = Response(
+		{'access': payload['access'], 'user': payload['user']},
+		status=response_status,
+	)
+	return set_refresh_cookie(response, payload['refresh'])
+
+
+class RegisterView(APIView):
+	permission_classes = [AllowAny]
+
+	def post(self, request):
+		name = str(request.data.get('name', '')).strip()
+		email = str(request.data.get('email', '')).strip().lower()
+		password = request.data.get('password', '')
+		if not name or len(name) > 150:
+			return Response({'name': ['Enter your name.']}, status=status.HTTP_400_BAD_REQUEST)
+		if not validate_email(email):
+			return Response({'email': ['Enter a valid email address.']}, status=status.HTTP_400_BAD_REQUEST)
+		if not isinstance(password, str) or not password:
+			return Response({'password': ['Enter a password.']}, status=status.HTTP_400_BAD_REQUEST)
+
+		name_parts = name.split(maxsplit=1)
+		user = User(
+			username=email,
+			email=email,
+			first_name=name_parts[0],
+			last_name=name_parts[1] if len(name_parts) > 1 else '',
+		)
+		try:
+			validate_password(password, user=user)
+		except DjangoValidationError as error:
+			return Response({'password': error.messages}, status=status.HTTP_400_BAD_REQUEST)
+
+		try:
+			with transaction.atomic():
+				user = User.objects.create_user(
+					username=email,
+					email=email,
+					first_name=name_parts[0],
+					last_name=name_parts[1] if len(name_parts) > 1 else '',
+					password=password,
+				)
+		except IntegrityError:
+			return email_conflict_response()
+
+		payload = auth_payload(user)
+		response = Response(
+			{'access': payload['access'], 'user': payload['user']},
+			status=status.HTTP_201_CREATED,
+		)
+		return set_refresh_cookie(response, payload['refresh'])
+
+
+class LoginView(APIView):
+	permission_classes = [AllowAny]
+
+	def post(self, request):
+		email = str(request.data.get('email', '')).strip().lower()
+		password = request.data.get('password', '')
+		user = authenticate(request, username=email, password=password)
+		if user is None:
+			return Response(
+				{'detail': 'Invalid email or password.'},
+				status=status.HTTP_401_UNAUTHORIZED,
+			)
+		payload = auth_payload(user)
+		response = Response({'access': payload['access'], 'user': payload['user']})
+		return set_refresh_cookie(response, payload['refresh'])
+
+
+class GoogleLoginView(APIView):
+	permission_classes = [AllowAny]
+
+	def post(self, request):
+		credential = request.data.get('credential')
+		if not isinstance(credential, str) or not credential:
+			return Response(
+				{'detail': 'A Google credential is required.'},
+				status=status.HTTP_400_BAD_REQUEST,
+			)
+		if not settings.GOOGLE_OAUTH_CLIENT_ID:
+			return Response(
+				{'detail': 'Google sign-in is not configured on the server.'},
+				status=status.HTTP_503_SERVICE_UNAVAILABLE,
+			)
+
+		try:
+			claims = id_token.verify_oauth2_token(
+				credential,
+				google_requests.Request(),
+				settings.GOOGLE_OAUTH_CLIENT_ID,
+			)
+		except (ValueError, GoogleAuthError):
+			return Response(
+				{'detail': 'The Google credential is invalid or expired.'},
+				status=status.HTTP_401_UNAUTHORIZED,
+			)
+
+		google_sub = claims.get('sub')
+		email = str(claims.get('email', '')).strip().lower()
+		if claims.get('email_verified') is not True or not google_sub or not validate_email(email):
+			return Response(
+				{'detail': 'Google did not provide a verified email address.'},
+				status=status.HTTP_401_UNAUTHORIZED,
+			)
+
+		picture_url = str(claims.get('picture', ''))[:500]
+		user = User.objects.filter(google_sub=google_sub).first()
+		if user is not None:
+			if not user.is_active:
+				return Response({'detail': 'This account is disabled.'}, status=status.HTTP_403_FORBIDDEN)
+			if picture_url and user.google_picture_url != picture_url:
+				user.google_picture_url = picture_url
+				user.save(update_fields=['google_picture_url'])
+			return auth_response(user)
+
+		user = User.objects.filter(email=email).first()
+		if user is not None:
+			if user.google_sub and user.google_sub != google_sub:
+				return email_conflict_response()
+			if not user.is_active:
+				return Response({'detail': 'This account is disabled.'}, status=status.HTTP_403_FORBIDDEN)
+			try:
+				with transaction.atomic():
+					user.google_sub = google_sub
+					user.google_picture_url = picture_url
+					user.is_verified = True
+					user.save(update_fields=['google_sub', 'google_picture_url', 'is_verified'])
+			except IntegrityError:
+				return email_conflict_response()
+			return auth_response(user)
+
+		now = timezone.now()
+		GoogleRegistrationChallenge.objects.filter(created_at__lt=now - timedelta(days=1)).delete()
+		challenge = GoogleRegistrationChallenge.objects.filter(google_sub=google_sub).first()
+		if challenge is not None:
+			challenge.email = email
+			challenge.google_picture_url = picture_url
+			if reset_otp_window_if_expired(challenge, now):
+				challenge.save(update_fields=[
+					'email', 'google_picture_url', 'window_started_at', 'send_count', 'attempts', 'last_sent_at',
+				])
+			elif challenge.last_sent_at:
+				challenge.save(update_fields=['email', 'google_picture_url'])
+				return google_registration_response(challenge, now)
+			else:
+				challenge.save(update_fields=['email', 'google_picture_url'])
+		else:
+			challenge = GoogleRegistrationChallenge.objects.create(
+				email=email,
+				google_sub=google_sub,
+				google_picture_url=picture_url,
+				otp_hash='',
+				expires_at=now,
+				window_started_at=now,
+			)
+
+		try:
+			issue_google_registration_otp(challenge, now)
+		except (OSError, smtplib.SMTPException) as error:
+			logger.warning('Google OTP email delivery failed (%s)', type(error).__name__)
+			return email_delivery_error()
+		return google_registration_response(challenge, now)
+
+
+class GoogleRegistrationResendView(APIView):
+	permission_classes = [AllowAny]
+
+	def post(self, request):
+		try:
+			challenge_id = UUID(str(request.data.get('challenge_id', '')))
+		except (TypeError, ValueError, AttributeError):
+			return Response({'detail': 'This verification session is invalid.'}, status=status.HTTP_400_BAD_REQUEST)
+
+		now = timezone.now()
+		with transaction.atomic():
+			challenge = GoogleRegistrationChallenge.objects.select_for_update().filter(pk=challenge_id).first()
+			if challenge is None:
+				return Response({'detail': 'This verification session has expired.'}, status=status.HTTP_410_GONE)
+			window_reset = reset_otp_window_if_expired(challenge, now)
+			if challenge.attempts >= OTP_MAX_ATTEMPTS:
+				retry_after = otp_window_retry_after(challenge, now)
+				return otp_rate_limit_response('Too many incorrect codes. Start again later.', retry_after)
+			if challenge.send_count >= OTP_MAX_SENDS:
+				retry_after = otp_window_retry_after(challenge, now)
+				return otp_rate_limit_response('You have requested the maximum number of codes. Try again later.', retry_after)
+			if challenge.last_sent_at and not window_reset:
+				cooldown = challenge.last_sent_at + OTP_RESEND_COOLDOWN - now
+				if cooldown.total_seconds() > 0:
+					return otp_rate_limit_response(
+						'Please wait before requesting another verification code.',
+						int(cooldown.total_seconds()) + 1,
+					)
+			try:
+				issue_google_registration_otp(challenge, now)
+			except (OSError, smtplib.SMTPException) as error:
+				logger.warning('Google OTP email delivery failed (%s)', type(error).__name__)
+				return email_delivery_error()
+		return Response({'detail': 'A new verification code was sent.', 'resend_after': int(OTP_RESEND_COOLDOWN.total_seconds())})
+
+
+class GoogleRegistrationCompleteView(APIView):
+	permission_classes = [AllowAny]
+
+	def post(self, request):
+		name = str(request.data.get('name', '')).strip()
+		password = request.data.get('password', '')
+		otp = str(request.data.get('otp', '')).strip()
+		if not name or len(name) > 150:
+			return Response({'name': ['Enter your name.']}, status=status.HTTP_400_BAD_REQUEST)
+		if not isinstance(password, str) or not password:
+			return Response({'password': ['Enter an application password.']}, status=status.HTTP_400_BAD_REQUEST)
+		if len(otp) != 6 or not otp.isdigit():
+			return Response({'otp': ['Enter the six-digit verification code.']}, status=status.HTTP_400_BAD_REQUEST)
+
+		try:
+			challenge_id = UUID(str(request.data.get('challenge_id', '')))
+		except (TypeError, ValueError, AttributeError):
+			return Response({'detail': 'This verification session is invalid.'}, status=status.HTTP_400_BAD_REQUEST)
+
+		name_parts = name.split(maxsplit=1)
+		now = timezone.now()
+		try:
+			with transaction.atomic():
+				challenge = GoogleRegistrationChallenge.objects.select_for_update().get(pk=challenge_id)
+				if challenge.expires_at <= now:
+					return Response({'detail': 'The verification code expired. Request a new code.'}, status=status.HTTP_410_GONE)
+				if challenge.attempts >= OTP_MAX_ATTEMPTS:
+					return otp_rate_limit_response(
+						'Too many incorrect codes. Request a new code later.',
+						otp_window_retry_after(challenge, now),
+					)
+				try:
+					validate_password(password, user=User(
+						username=challenge.email,
+						email=challenge.email,
+						first_name=name_parts[0],
+						last_name=name_parts[1] if len(name_parts) > 1 else '',
+					))
+				except DjangoValidationError as error:
+					return Response({'password': error.messages}, status=status.HTTP_400_BAD_REQUEST)
+				if not check_password(otp, challenge.otp_hash):
+					challenge.attempts += 1
+					challenge.save(update_fields=['attempts'])
+					if challenge.attempts >= OTP_MAX_ATTEMPTS:
+						return otp_rate_limit_response(
+							'Too many incorrect codes. Request a new code later.',
+							otp_window_retry_after(challenge, now),
+						)
+					return Response({
+						'detail': 'That verification code is incorrect.',
+					'attempts_remaining': OTP_MAX_ATTEMPTS - challenge.attempts,
+					}, status=status.HTTP_400_BAD_REQUEST)
+
+				user = User.objects.create_user(
+					username=challenge.email,
+					email=challenge.email,
+					first_name=name_parts[0],
+					last_name=name_parts[1] if len(name_parts) > 1 else '',
+					password=password,
+				)
+				user.google_sub = challenge.google_sub
+				user.google_picture_url = challenge.google_picture_url
+				user.is_verified = True
+				user.save(update_fields=['google_sub', 'google_picture_url', 'is_verified'])
+				challenge.delete()
+		except GoogleRegistrationChallenge.DoesNotExist:
+			return Response({'detail': 'This verification session has expired.'}, status=status.HTTP_410_GONE)
+		except IntegrityError:
+			return email_conflict_response()
+		return auth_response(user, status.HTTP_201_CREATED)
+
+
+class MeView(APIView):
+	permission_classes = [IsAuthenticated]
+
+	def get(self, request):
+		return Response({'user': user_payload(request.user)})
+
+
+class RefreshView(APIView):
+	permission_classes = [AllowAny]
+
+	def post(self, request):
+		if not request_has_trusted_origin(request):
+			return Response({'detail': 'Untrusted request origin.'}, status=status.HTTP_403_FORBIDDEN)
+		refresh_token = request.COOKIES.get(REFRESH_COOKIE_NAME)
+		if not refresh_token:
+			return Response({'detail': 'Refresh session is missing.'}, status=status.HTTP_401_UNAUTHORIZED)
+
+		try:
+			old_refresh = RefreshToken(refresh_token)
+			user = User.objects.get(pk=old_refresh['user_id'], is_active=True)
+			serializer = TokenRefreshSerializer(data={'refresh': refresh_token})
+			if not serializer.is_valid():
+				raise TokenError('Invalid refresh token.')
+		except (TokenError, User.DoesNotExist, KeyError):
+			response = Response({'detail': 'Refresh session is invalid or expired.'}, status=status.HTTP_401_UNAUTHORIZED)
+			response.delete_cookie(REFRESH_COOKIE_NAME, path='/api/auth/')
+			return response
+
+		response = Response({'access': serializer.validated_data['access'], 'user': user_payload(user)})
+		rotated_refresh = serializer.validated_data.get('refresh')
+		if rotated_refresh:
+			set_refresh_cookie(response, rotated_refresh)
+		return response
+
+
+class LogoutView(APIView):
+	permission_classes = [AllowAny]
+
+	def post(self, request):
+		if not request_has_trusted_origin(request):
+			return Response({'detail': 'Untrusted request origin.'}, status=status.HTTP_403_FORBIDDEN)
+		refresh_token = request.COOKIES.get(REFRESH_COOKIE_NAME)
+		if refresh_token:
+			try:
+				RefreshToken(refresh_token).blacklist()
+			except TokenError:
+				pass
+		response = Response(status=status.HTTP_204_NO_CONTENT)
+		response.delete_cookie(REFRESH_COOKIE_NAME, path='/api/auth/')
+		return response

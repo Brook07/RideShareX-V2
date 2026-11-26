@@ -71,6 +71,24 @@
 .google-button { display: flex; align-items: center; justify-content: center; gap: 11px; width: 100%; min-height: 50px; border: 1px solid #e8e2d6; border-radius: 15px; color: #373a34; background: #fff; box-shadow: 0 2px 5px rgb(75 64 46 / 3%); font-size: 11px; font-weight: 600; cursor: pointer; transition: border-color .2s, background .2s, box-shadow .2s, transform .2s; }
 .google-button:hover { border-color: #d8ceba; background: #fdfcf8; box-shadow: 0 5px 13px rgb(75 64 46 / 6%); transform: translateY(-1px); }
 .google-button svg { width: 17px; height: 17px; }
+.google-login { display: flex; min-height: 48px; justify-content: center; }
+.google-login > div { max-width: 100%; }
+.google-unavailable, .session-loading { margin: 0; color: #65717d; text-align: center; font-size: 11px; line-height: 1.6; }
+.account-details { margin: 26px 0; border-top: 1px solid #e2e5e8; }
+.account-details div { display: flex; justify-content: space-between; gap: 18px; padding: 14px 0; border-bottom: 1px solid #e2e5e8; font-size: 12px; }
+.account-details dt { color: #65717d; }
+.account-details dd { margin: 0; color: #17212b; font-weight: 600; overflow-wrap: anywhere; }
+.profile-identity { display: flex; align-items: center; gap: 22px; min-width: 0; margin: 28px 0; }
+.profile-avatar { display: grid; flex: 0 0 96px; width: 96px; height: 96px; overflow: hidden; place-items: center; border: 1px solid #d9d5ca; border-radius: 50%; color: #172c40; background: #e9e4d8; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 27px; font-weight: 600; }
+.profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.profile-identity h1 { min-width: 0; overflow-wrap: anywhere; }
+.account-card .account-details { margin-top: 0; }
+.google-registration-card .intro strong { color: #172c40; font-weight: 600; }
+.google-registration-form { display: grid; gap: 15px; }
+.google-resend-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #65717d; font-size: 10px; }
+.google-resend-row .text-link { flex: 0 0 auto; }
+.google-resend-row .text-link:disabled { color: #87919a; cursor: default; }
+.form-notice-error { border-color: #efcfca; border-left-color: #b5473c; color: #8f352d; background: #fff5f3; }
 .form-notice { margin: 13px 0 0; padding: 12px 14px; border: 1px solid #dce9e2; border-left: 3px solid var(--teal); border-radius: 11px; color: #526f6d; background: #f1f6f2; font-size: 10px; line-height: 1.55; }
 .switch-copy { margin: 21px 0 0; color: #5b7182; text-align: center; font-size: 11px; }
 .signin-card .intro { margin-bottom: 31px; }
@@ -256,6 +274,8 @@
   .auth-card h1 { font-size: 29px; }
   .input-wrap { height: 49px; }
   .signin-options { align-items: flex-start; }
+  .profile-identity { gap: 16px; }
+  .profile-avatar { flex-basis: 76px; width: 76px; height: 76px; font-size: 22px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .button-spinner, .strength-fill { animation: none; transition: none; }

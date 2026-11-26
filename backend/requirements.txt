@@ -1,0 +1,11 @@
+django
+djangorestframework
+psycopg2-binary
+django-cors-headers
+pillow
+python-dotenv
+django-filter
+django-allauth
+requests
+djangorestframework-simplejwt
+google-auth

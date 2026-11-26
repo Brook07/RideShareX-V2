@@ -1,7 +1,16 @@
+import uuid
+
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+from django.utils import timezone
 
 class User(AbstractUser):
+
+    email = models.EmailField(unique=True)
+
+    google_sub = models.CharField(max_length=255, unique=True, null=True, blank=True)
+
+    google_picture_url = models.URLField(max_length=500, blank=True)
 
     ROLE_CHOICES = [
         ('RENTER', 'Renter'),
@@ -27,3 +36,17 @@ class User(AbstractUser):
     )
 
     is_verified = models.BooleanField(default=False)
+
+
+class GoogleRegistrationChallenge(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    email = models.EmailField()
+    google_sub = models.CharField(max_length=255, unique=True)
+    google_picture_url = models.URLField(max_length=500, blank=True)
+    otp_hash = models.CharField(max_length=128)
+    created_at = models.DateTimeField(auto_now_add=True)
+    window_started_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    send_count = models.PositiveSmallIntegerField(default=0)
+    attempts = models.PositiveSmallIntegerField(default=0)
