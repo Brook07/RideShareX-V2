@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google'
+import LandingPage from './pages/LandingPage.jsx'
 import './App.css'
 
 const routes = { signIn: '/signin', signUp: '/signup', forgotPassword: '/forgot-password' }
@@ -606,6 +607,7 @@ function AuthApp({ googleConfigured }) {
     navigate(null, routes.signIn)
   }
 
+  if (path === '/') return <LandingPage />
   if (path === accountRoute && sessionChecking) return <AuthLayout><p className="session-loading" role="status">Checking your session…</p></AuthLayout>
   if (auth?.user) return <AccountPage user={auth.user} onLogout={logout} />
   if (auth) return <AuthLayout><p className="session-loading" role="status">Loading your account…</p></AuthLayout>
