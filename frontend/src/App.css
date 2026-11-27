@@ -462,3 +462,14 @@
 .motion-content h2 { font-size: clamp(32px, 3.2vw, 43px); }
 .motion-content p { max-width: 390px; }
 .trust-points { margin-top: 25px; }
+
+.profile-edit-form { display: grid; gap: 15px; }
+.profile-edit-form > label { display: grid; gap: 7px; color: #405c72; font-size: 12px; font-weight: 600; }
+.profile-edit-form input { width: 100%; min-height: 48px; padding: 0 13px; border: 1px solid #dbe5ee; border-radius: 10px; color: #17212b; background: #fff; font: inherit; font-size: 13px; }
+.profile-edit-form input:focus { border-color: #719cb2; outline: 3px solid rgb(87 126 137 / 12%); }
+.profile-readonly { display: flex; justify-content: space-between; gap: 15px; margin: 0; padding: 4px 0; color: #65717d; font-size: 11px; }
+.profile-readonly strong { color: #17212b; font-weight: 600; overflow-wrap: anywhere; text-align: right; }
+.profile-actions, .profile-form-actions { display: grid; gap: 10px; }
+.profile-cancel { min-height: 46px; border: 1px solid #dce4e8; border-radius: 10px; color: #24465b; background: #fff; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.profile-cancel:hover { background: #f1f6f8; }
+.profile-cancel:disabled { opacity: .65; cursor: default; }

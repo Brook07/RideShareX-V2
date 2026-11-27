@@ -307,10 +307,42 @@ function SignIn({ navigate, onAuthenticated, onVerificationRequired, googleConfi
 
 function Divider() { return <div className="divider"><span /> <span>OR</span> <span /></div> }
 
-function AccountPage({ user, onLogout }) {
+function AccountPage({ user, accessToken, onUserUpdated, onLogout }) {
   const [imageFailed, setImageFailed] = useState(false)
+  const [isEditing, setIsEditing] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [form, setForm] = useState({ name: user.name || '', phone_number: user.phone_number || '' })
   const name = user.name?.trim() || user.email
   const initials = name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
+
+  async function saveProfile(event) {
+    event.preventDefault()
+    if (!form.name.trim()) {
+      setNotice('Enter your name to save profile changes.')
+      return
+    }
+    setIsSaving(true)
+    setNotice('')
+    try {
+      const data = await authRequest('me/', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ name: form.name.trim(), phone_number: form.phone_number.trim() }),
+      })
+      onUserUpdated(data.user)
+      setForm({ name: data.user.name, phone_number: data.user.phone_number || '' })
+      setIsEditing(false)
+      setNotice('Your profile has been updated.')
+    } catch (error) {
+      setNotice(error.message)
+    } finally {
+      setIsSaving(false)
+    }
+  }
 
   return <AuthLayout><div className="auth-card account-card">
     <div className="eyebrow"><span /> YOUR RIDESHAREX PROFILE</div>
@@ -322,11 +354,27 @@ function AccountPage({ user, onLogout }) {
       </div>
       <h1>{name}</h1>
     </div>
-    <dl className="account-details">
-      <div><dt>Email</dt><dd>{user.email}</dd></div>
-      <div><dt>Account type</dt><dd>{user.role}</dd></div>
-    </dl>
-    <button className="primary-button" type="button" onClick={onLogout}>Sign out</button>
+    {isEditing ? <form className="profile-edit-form" onSubmit={saveProfile}>
+      <label>Full name<input autoComplete="name" maxLength={150} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} /></label>
+      <label>Phone number<input autoComplete="tel" type="tel" maxLength={15} value={form.phone_number} onChange={(event) => setForm((current) => ({ ...current, phone_number: event.target.value }))} /></label>
+      <p className="profile-readonly"><span>Email</span><strong>{user.email}</strong></p>
+      <p className="profile-readonly"><span>Account type</span><strong>{user.role}</strong></p>
+      <div className="profile-form-actions">
+        <button className="primary-button" type="submit" disabled={isSaving}>{isSaving ? 'Saving…' : 'Save changes'}</button>
+        <button className="profile-cancel" type="button" disabled={isSaving} onClick={() => { setForm({ name: user.name || '', phone_number: user.phone_number || '' }); setIsEditing(false); setNotice('') }}>Cancel</button>
+      </div>
+    </form> : <>
+      <dl className="account-details">
+        <div><dt>Email</dt><dd>{user.email}</dd></div>
+        <div><dt>Phone</dt><dd>{user.phone_number || 'Not added'}</dd></div>
+        <div><dt>Account type</dt><dd>{user.role}</dd></div>
+      </dl>
+      <div className="profile-actions">
+        <button className="primary-button" type="button" onClick={() => { setForm({ name: user.name || '', phone_number: user.phone_number || '' }); setNotice(''); setIsEditing(true) }}>Edit profile</button>
+        <button className="profile-cancel" type="button" onClick={onLogout}>Sign out</button>
+      </div>
+    </>}
+    {notice && <p className="form-notice" role="status">{notice}</p>}
   </div></AuthLayout>
 }
 
@@ -582,6 +630,12 @@ function AuthApp({ googleConfigured }) {
     }
   }, [auth, path, sessionChecking])
 
+  useEffect(() => {
+    if (auth?.user && path !== '/' && path !== accountRoute) {
+      window.history.replaceState({}, '', '/')
+    }
+  }, [auth?.user, path])
+
   function navigate(event, nextPath) {
     if (event) event.preventDefault()
     window.history.pushState({}, '', nextPath)
@@ -592,7 +646,7 @@ function AuthApp({ googleConfigured }) {
   function onAuthenticated(data) {
     setVerificationChallenge(null)
     setAuth(data)
-    navigate(null, accountRoute)
+    navigate(null, '/')
   }
 
   function onVerificationRequired(challenge) {
@@ -604,12 +658,13 @@ function AuthApp({ googleConfigured }) {
   async function logout() {
     await authRequest('logout/', { method: 'POST' }).catch(() => null)
     setAuth(null)
-    navigate(null, routes.signIn)
+    navigate(null, '/')
   }
 
-  if (path === '/') return <LandingPage />
+  if (path === '/') return <LandingPage user={auth?.user || null} onLogout={logout} navigate={navigate} />
   if (path === accountRoute && sessionChecking) return <AuthLayout><p className="session-loading" role="status">Checking your session…</p></AuthLayout>
-  if (auth?.user) return <AccountPage user={auth.user} onLogout={logout} />
+  if (auth?.user && path === accountRoute) return <AccountPage user={auth.user} accessToken={auth.access} onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onLogout={logout} />
+  if (auth?.user) return <LandingPage user={auth.user} onLogout={logout} navigate={navigate} />
   if (auth) return <AuthLayout><p className="session-loading" role="status">Loading your account…</p></AuthLayout>
   if (path === accountRoute) return <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />
   if (verificationChallenge?.purpose === 'google_registration') return <GoogleRegistration challenge={verificationChallenge} onAuthenticated={onAuthenticated} onCancel={() => { setVerificationChallenge(null); navigate(null, routes.signIn) }} />

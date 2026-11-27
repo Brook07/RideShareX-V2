@@ -56,6 +56,7 @@ def user_payload(user):
 		'email': user.email,
 		'name': user.get_full_name().strip() or user.email,
 		'role': user.role,
+		'phone_number': user.phone_number,
 		'picture': user.google_picture_url or None,
 	}
 
@@ -675,6 +676,29 @@ class MeView(APIView):
 	permission_classes = [IsAuthenticated]
 
 	def get(self, request):
+		return Response({'user': user_payload(request.user)})
+
+	def patch(self, request):
+		updates = []
+		if 'name' in request.data:
+			name = request.data.get('name')
+			if not isinstance(name, str) or not name.strip() or len(name.strip()) > 150:
+				return Response({'name': ['Enter a name with 1 to 150 characters.']}, status=status.HTTP_400_BAD_REQUEST)
+			name_parts = name.strip().split(maxsplit=1)
+			request.user.first_name = name_parts[0]
+			request.user.last_name = name_parts[1] if len(name_parts) > 1 else ''
+			updates.extend(['first_name', 'last_name'])
+
+		if 'phone_number' in request.data:
+			phone_number = request.data.get('phone_number')
+			if not isinstance(phone_number, str) or len(phone_number.strip()) > 15:
+				return Response({'phone_number': ['Enter a phone number up to 15 characters.']}, status=status.HTTP_400_BAD_REQUEST)
+			request.user.phone_number = phone_number.strip()
+			updates.append('phone_number')
+
+		if not updates:
+			return Response({'detail': 'Provide a name or phone number to update.'}, status=status.HTTP_400_BAD_REQUEST)
+		request.user.save(update_fields=updates)
 		return Response({'user': user_payload(request.user)})
 
 

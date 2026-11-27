@@ -6,7 +6,9 @@ import {
   ArrowUpRight,
   BadgeCheck,
   CarFront,
+  ChevronDown,
   Fuel,
+  LogOut,
   Mail,
   MapPin,
   Menu,
@@ -14,9 +16,10 @@ import {
   Settings2,
   ShieldCheck,
   UsersRound,
+  UserRound,
   X,
 } from 'lucide-react'
-import heroImage from '../../assets/images/login_page_hero.webp'
+import heroImage from '../assets/login_page_hero.webp'
 import './LandingPage.css'
 
 const currentYear = new Date().getFullYear()
@@ -136,9 +139,17 @@ function Brand({ inverse = false }) {
   )
 }
 
-function LandingNavigation() {
+function LandingNavigation({ user, onLogout, navigate }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const closeMenu = () => setMenuOpen(false)
+  const closeProfile = () => setProfileOpen(false)
+  const initials = (user?.name || user?.email || '?')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase()
 
   return (
     <header className="landing-header">
@@ -160,10 +171,24 @@ function LandingNavigation() {
           ))}
         </div>
         <div className="landing-nav-actions">
-          <a className="landing-login-link" href="/signin" onClick={closeMenu}>Log in</a>
-          <a className="landing-button landing-button-light" href="/signup" onClick={closeMenu}>
-            Get started <ArrowUpRight aria-hidden="true" />
-          </a>
+          {user ? (
+            <div className="landing-profile">
+              <button className="landing-profile-trigger" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} aria-haspopup="true" onClick={() => setProfileOpen((open) => !open)}>
+                <span className="landing-profile-avatar">{user.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" /> : initials || <UserRound aria-hidden="true" />}</span>
+                <span className="landing-profile-name">{(user.name || user.email).split(' ')[0]}</span>
+                <ChevronDown aria-hidden="true" />
+              </button>
+              {profileOpen && <div className="landing-profile-menu">
+                <a href="/account" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/account') }}><UserRound aria-hidden="true" /> My profile</a>
+                <button type="button" onClick={() => { closeMenu(); closeProfile(); onLogout() }}><LogOut aria-hidden="true" /> Sign out</button>
+              </div>}
+            </div>
+          ) : <>
+            <a className="landing-login-link" href="/signin" onClick={closeMenu}>Log in</a>
+            <a className="landing-button landing-button-light" href="/signup" onClick={closeMenu}>
+              Get started <ArrowUpRight aria-hidden="true" />
+            </a>
+          </>}
         </div>
       </nav>
     </header>
@@ -290,14 +315,14 @@ function LandingFooter() {
   )
 }
 
-export default function LandingPage() {
+export default function LandingPage({ user = null, onLogout, navigate }) {
   return (
     <MotionConfig reducedMotion="user">
       <main className="landing-page">
         <section id="home" className="landing-hero">
           <img className="landing-hero-image" src={heroImage} alt="A car and scooter on a scenic city road at sunset" fetchPriority="high" />
           <div className="landing-hero-overlay" aria-hidden="true" />
-          <LandingNavigation />
+          <LandingNavigation user={user} onLogout={onLogout} navigate={navigate} />
           <div className="landing-hero-content">
             <motion.div initial="hidden" animate="visible" variants={reveal} transition={{ duration: 0.55 }}>
               <span className="landing-hero-kicker"><span /> A better way to share the road</span>
@@ -308,7 +333,6 @@ export default function LandingPage() {
                 <a className="landing-button landing-button-outline" href="#how-it-works">How it works <ArrowDown aria-hidden="true" /></a>
               </div>
             </motion.div>
-            <div className="landing-hero-note"><span className="landing-note-line" />Sample listings · Explore at your own pace</div>
           </div>
           <a className="landing-scroll-cue" href="#fleet"><span>Scroll to explore</span><ArrowDown aria-hidden="true" /></a>
         </section>

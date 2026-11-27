@@ -158,6 +158,36 @@ class AccountAuthTests(APITestCase):
 		profile = self.client.get('/api/auth/me/')
 		self.assertEqual(profile.data['user']['email'], 'rider@example.com')
 
+	def test_authenticated_user_can_update_profile_name_and_phone(self):
+		self.complete_email_registration(self.register())
+		login = self.client.post('/api/auth/login/', {
+			'email': 'rider@example.com',
+			'password': self.password,
+		}, format='json')
+		self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+
+		response = self.client.patch('/api/auth/me/', {
+			'name': 'Taylor Jordan Morgan',
+			'phone_number': '+1 555 010 123',
+		}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_200_OK)
+		self.assertEqual(response.data['user']['name'], 'Taylor Jordan Morgan')
+		self.assertEqual(response.data['user']['phone_number'], '+1 555 010 123')
+
+	def test_profile_update_rejects_invalid_name(self):
+		self.complete_email_registration(self.register())
+		login = self.client.post('/api/auth/login/', {
+			'email': 'rider@example.com',
+			'password': self.password,
+		}, format='json')
+		self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
+
+		response = self.client.patch('/api/auth/me/', {'name': '  '}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertIn('name', response.data)
+
 	def test_login_without_remember_me_uses_session_cookie(self):
 		self.complete_email_registration(self.register())
 		response = self.client.post(
