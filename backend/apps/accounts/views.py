@@ -1,5 +1,4 @@
 import secrets
-import smtplib
 import logging
 from datetime import timedelta
 from uuid import UUID
@@ -28,13 +27,27 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from .models import GoogleRegistrationChallenge, User
 
 REFRESH_COOKIE_NAME = 'ridesharex_refresh'
-OTP_TTL = timedelta(minutes=10)
+OTP_TTL = timedelta(minutes=5)
 OTP_WINDOW = timedelta(minutes=15)
 OTP_RESEND_COOLDOWN = timedelta(seconds=60)
 OTP_MAX_SENDS = 4
 OTP_MAX_ATTEMPTS = 5
 email_validator = EmailValidator()
 logger = logging.getLogger(__name__)
+
+
+class OTPEmailDeliveryError(Exception):
+	def __init__(self, reason):
+		self.reason = reason
+		super().__init__(reason)
+
+
+def gmail_configuration_error():
+	if not settings.EMAIL_HOST_USER:
+		return OTPEmailDeliveryError('missing_gmail_username')
+	if not settings.EMAIL_HOST_PASSWORD:
+		return OTPEmailDeliveryError('missing_gmail_app_password')
+	return None
 
 
 def user_payload(user):
@@ -91,14 +104,22 @@ def email_conflict_response():
 
 
 def issue_otp(challenge, now, subject, message):
+	configuration_error = gmail_configuration_error()
+	if configuration_error:
+		raise configuration_error
 	code = f'{secrets.randbelow(1_000_000):06d}'
-	send_mail(
-		subject,
-		message.format(code=code),
-		settings.DEFAULT_FROM_EMAIL,
-		[challenge.email],
-		fail_silently=False,
-	)
+	try:
+		accepted = send_mail(
+			subject,
+			message.format(code=code),
+			settings.DEFAULT_FROM_EMAIL,
+			[challenge.email],
+			fail_silently=False,
+		)
+		if accepted != 1:
+			raise RuntimeError('Email provider did not accept the message.')
+	except Exception as error:
+		raise OTPEmailDeliveryError(type(error).__name__) from None
 	challenge.otp_hash = make_password(code)
 	challenge.expires_at = now + OTP_TTL
 	challenge.last_sent_at = now
@@ -121,7 +142,7 @@ def issue_challenge_otp(challenge, now):
 			challenge,
 			now,
 			'Reset your RideShareX password',
-			'Your RideShareX password reset code is {code}. It expires in 10 minutes.',
+			'Your RideShareX password reset code is {code}. It expires in 5 minutes.',
 		)
 		return
 
@@ -133,13 +154,20 @@ def issue_challenge_otp(challenge, now):
 		challenge,
 		now,
 		subject,
-		'Your RideShareX verification code is {code}. It expires in 10 minutes.',
+		'Your RideShareX verification code is {code}. It expires in 5 minutes.',
 	)
 
 
-def email_delivery_error():
+def email_delivery_error(reason=None):
+	details = {
+		'missing_gmail_username': 'Set EMAIL_HOST_USER to the Gmail account that will send OTP messages.',
+		'missing_gmail_app_password': 'Set EMAIL_HOST_PASSWORD to a Google App Password for EMAIL_HOST_USER.',
+		'SMTPDataError': 'Gmail rejected the sender or recipient. Check that the sender is the authenticated Gmail account and the recipient address is valid.',
+		'RuntimeError': 'Gmail did not accept the email. Check Gmail SMTP settings and the recipient address.',
+		'SMTPAuthenticationError': 'Gmail SMTP authentication failed. Use a Google App Password, not your normal account password.',
+	}
 	return Response(
-		{'detail': 'We could not send your verification email. Please try again shortly.'},
+		{'detail': details.get(reason, 'Gmail could not send the verification email. Check the Gmail SMTP settings and try again.')},
 		status=status.HTTP_503_SERVICE_UNAVAILABLE,
 	)
 
@@ -164,13 +192,9 @@ def google_registration_response(challenge, now):
 	})
 
 
-def email_registration_response(challenge, now):
-	return google_registration_response(challenge, now)
-
-
 def password_reset_response(challenge):
 	return Response({
-		'detail': 'If an account exists for that email, a verification code has been sent.',
+		'detail': 'If an account exists for that email, password reset instructions will be sent.',
 		'challenge_id': str(challenge.pk),
 		'purpose': challenge.purpose,
 	}, status=status.HTTP_202_ACCEPTED)
@@ -263,7 +287,7 @@ class RegisterView(APIView):
 				challenge.name = name
 				challenge.password_hash = make_password(password)
 				challenge.save(update_fields=['name', 'password_hash'])
-				return email_registration_response(challenge, now)
+				return google_registration_response(challenge, now)
 		else:
 			challenge = GoogleRegistrationChallenge.objects.create(
 				email=email,
@@ -282,11 +306,11 @@ class RegisterView(APIView):
 				challenge,
 				now,
 				'Verify your RideShareX email',
-				'Your RideShareX verification code is {code}. It expires in 10 minutes.',
+				'Your RideShareX verification code is {code}. It expires in 5 minutes.',
 			)
-		except (OSError, smtplib.SMTPException) as error:
-			logger.warning('Email registration OTP delivery failed (%s)', type(error).__name__)
-			return email_delivery_error()
+		except OTPEmailDeliveryError as error:
+			logger.warning('Gmail OTP delivery failed (%s)', error.reason)
+			return email_delivery_error(error.reason)
 		return Response({
 			'verification_required': True,
 			'challenge_id': str(challenge.pk),
@@ -448,9 +472,9 @@ class GoogleLoginView(APIView):
 
 		try:
 			issue_challenge_otp(challenge, now)
-		except (OSError, smtplib.SMTPException) as error:
-			logger.warning('Google OTP email delivery failed (%s)', type(error).__name__)
-			return email_delivery_error()
+		except OTPEmailDeliveryError as error:
+			logger.warning('Gmail OTP delivery failed (%s)', error.reason)
+			return email_delivery_error(error.reason)
 		return google_registration_response(challenge, now)
 
 
@@ -484,11 +508,9 @@ class GoogleRegistrationResendView(APIView):
 					)
 			try:
 				issue_challenge_otp(challenge, now)
-			except (OSError, smtplib.SMTPException) as error:
-				logger.warning('OTP email delivery failed (%s)', type(error).__name__)
-				if challenge.purpose == 'password_reset':
-					return password_reset_response(challenge)
-				return email_delivery_error()
+			except OTPEmailDeliveryError as error:
+				logger.warning('Gmail OTP delivery failed (%s)', error.reason)
+				return email_delivery_error(error.reason)
 		if challenge.purpose == 'password_reset':
 			return password_reset_response(challenge)
 		return Response({'detail': 'A new verification code was sent.', 'resend_after': int(OTP_RESEND_COOLDOWN.total_seconds())})
@@ -501,6 +523,9 @@ class PasswordResetRequestView(APIView):
 		email = str(request.data.get('email', '')).strip().lower()
 		if not validate_email(email):
 			return Response({'email': ['Enter a valid email address.']}, status=status.HTTP_400_BAD_REQUEST)
+		configuration_error = gmail_configuration_error()
+		if configuration_error:
+			return email_delivery_error(configuration_error.reason)
 
 		now = timezone.now()
 		GoogleRegistrationChallenge.objects.filter(created_at__lt=now - timedelta(days=1)).delete()
@@ -525,8 +550,9 @@ class PasswordResetRequestView(APIView):
 
 		try:
 			issue_challenge_otp(challenge, now)
-		except (OSError, smtplib.SMTPException) as error:
-			logger.warning('Password reset OTP email delivery failed (%s)', type(error).__name__)
+		except OTPEmailDeliveryError as error:
+			logger.warning('Gmail password reset delivery failed (%s)', error.reason)
+			return email_delivery_error(error.reason)
 		return password_reset_response(challenge)
 
 
@@ -660,7 +686,7 @@ class RefreshView(APIView):
 			return Response({'detail': 'Untrusted request origin.'}, status=status.HTTP_403_FORBIDDEN)
 		refresh_token = request.COOKIES.get(REFRESH_COOKIE_NAME)
 		if not refresh_token:
-			return Response({'detail': 'Refresh session is missing.'}, status=status.HTTP_401_UNAUTHORIZED)
+			return Response(status=status.HTTP_204_NO_CONTENT)
 
 		try:
 			old_refresh = RefreshToken(refresh_token)

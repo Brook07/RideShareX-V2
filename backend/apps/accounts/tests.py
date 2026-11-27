@@ -15,7 +15,9 @@ from .models import GoogleRegistrationChallenge, User
 
 @override_settings(
 	EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend',
-	DEFAULT_FROM_EMAIL='auth@ridesharex.test',
+	EMAIL_HOST_USER='sender@gmail.com',
+	EMAIL_HOST_PASSWORD='test-google-app-password',
+	DEFAULT_FROM_EMAIL='sender@gmail.com',
 )
 class AccountAuthTests(APITestCase):
 	password = 'DistinctHorse!739'
@@ -36,7 +38,12 @@ class AccountAuthTests(APITestCase):
 		challenge = GoogleRegistrationChallenge.objects.get(pk=response.data['challenge_id'])
 		self.assertNotEqual(challenge.password_hash, self.password)
 		self.assertTrue(check_password(self.password, challenge.password_hash))
+		now = timezone.now()
+		self.assertGreater(challenge.expires_at, now)
+		self.assertLessEqual(challenge.expires_at, now + timedelta(minutes=5))
 		self.assertEqual(len(mail.outbox), 1)
+		self.assertEqual(mail.outbox[0].from_email, 'sender@gmail.com')
+		self.assertIn('expires in 5 minutes', mail.outbox[0].body)
 
 	def complete_email_registration(self, response):
 		return self.client.post('/api/auth/register/verify/', {
@@ -81,6 +88,28 @@ class AccountAuthTests(APITestCase):
 		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 		self.assertIn('password', response.data)
 		self.assertFalse(User.objects.filter(email='rider@example.com').exists())
+
+	@override_settings(EMAIL_HOST_PASSWORD='')
+	def test_registration_reports_missing_gmail_app_password(self):
+		response = self.register()
+
+		self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+		self.assertFalse(User.objects.filter(email='rider@example.com').exists())
+
+	@override_settings(EMAIL_HOST_USER='')
+	def test_registration_reports_missing_gmail_username(self):
+		response = self.register()
+
+		self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+		self.assertFalse(User.objects.filter(email='rider@example.com').exists())
+
+	@patch('apps.accounts.views.send_mail', return_value=0)
+	def test_registration_reports_gmail_delivery_rejection(self, send_email):
+		response = self.register()
+
+		self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+		self.assertIn('Gmail', response.data['detail'])
+		self.assertEqual(send_email.call_args.args[2], 'sender@gmail.com')
 
 	def test_password_reset_uses_otp_and_does_not_disclose_account_existence(self):
 		user = User.objects.create_user(
@@ -146,6 +175,15 @@ class AccountAuthTests(APITestCase):
 		)
 		self.assertEqual(refreshed.status_code, status.HTTP_200_OK)
 		self.assertEqual(refreshed.cookies['ridesharex_refresh']['max-age'], '')
+
+	def test_refresh_without_cookie_returns_no_content(self):
+		response = self.client.post(
+			'/api/auth/refresh/',
+			{},
+			HTTP_ORIGIN='http://localhost:5173',
+		)
+
+		self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
 
 	def test_refresh_rotates_cookie_and_logout_revokes_it(self):
 		registration = self.complete_email_registration(self.register())

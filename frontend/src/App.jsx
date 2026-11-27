@@ -381,13 +381,13 @@ function GoogleRegistration({ challenge, onAuthenticated, onCancel }) {
   return <AuthLayout><div className="auth-card google-registration-card">
     <div className="eyebrow"><span /> VERIFY YOUR GOOGLE ACCOUNT</div>
     <h1>Finish creating your account</h1>
-    <p className="intro">We sent a six-digit code to <strong>{challenge.email}</strong>. Verify it and choose a RideShareX password.</p>
+    <p className="intro">We sent a six-digit code to <strong>{challenge.email}</strong>. Verify it within 5 minutes and choose a RideShareX password.</p>
     <form className="google-registration-form" onSubmit={submit} noValidate>
       <AuthInput id="google-registration-name" label="Full name" icon="person" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" placeholder="Your full name" />
       <AuthInput id="google-registration-password" label="RideShareX password" icon="lock" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" placeholder="Create a strong password" helper="Use at least 8 characters, one uppercase letter, and one number." />
       <AuthInput id="google-registration-otp" label="Email verification code" icon="lock" type="text" value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} autoComplete="one-time-code" placeholder="6-digit code" />
       <div className="google-resend-row">
-        <span>Code expires in 10 minutes.</span>
+        <span>Code expires in 5 minutes.</span>
         <button className="text-link" type="button" onClick={resendCode} disabled={resendSeconds > 0}>
           {resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend code'}
         </button>
@@ -508,7 +508,7 @@ function EmailOtpVerification({ challenge, onAuthenticated, onCancel }) {
   return <AuthLayout><div className="auth-card google-registration-card">
     <div className="eyebrow"><span /> {isPasswordReset ? 'SECURE ACCOUNT RECOVERY' : 'VERIFY YOUR EMAIL'}</div>
     <h1>{isPasswordReset ? 'Choose a new password' : 'Verify your email'}</h1>
-    <p className="intro">Enter the six-digit code sent to <strong>{challenge.email}</strong>.</p>
+    <p className="intro">Enter the six-digit code sent to <strong>{challenge.email}</strong>. It expires in 5 minutes.</p>
     <form className="google-registration-form" onSubmit={submit} noValidate>
       <AuthInput id="email-otp" label="Verification code" icon="lock" type="text" value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} autoComplete="one-time-code" placeholder="6-digit code" />
       {isPasswordReset && <>
@@ -519,7 +519,7 @@ function EmailOtpVerification({ challenge, onAuthenticated, onCancel }) {
         <AuthInput id="reset-password-confirm" label="Confirm new password" icon="lock" type="password" value={confirmPassword} onChange={(event) => { setConfirmPassword(event.target.value); setPasswordError('') }} autoComplete="new-password" placeholder="Re-enter your password" error={passwordError === 'Passwords do not match.' ? passwordError : ''} />
       </>}
       <div className="google-resend-row">
-        <span>Code expires in 10 minutes.</span>
+        <span>Code expires in 5 minutes.</span>
         <button className="text-link" type="button" onClick={resendCode} disabled={resendSeconds > 0}>
           {resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend code'}
         </button>
@@ -543,7 +543,7 @@ function AuthApp({ googleConfigured }) {
     let active = true
     authRequest('refresh/', { method: 'POST' })
       .then((data) => {
-        if (active) setAuth(data)
+        if (active && data.access) setAuth(data)
       })
       .catch(() => {})
       .finally(() => {
