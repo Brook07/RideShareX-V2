@@ -15,6 +15,7 @@ import {
   Share2,
   Settings2,
   ShieldCheck,
+  Store,
   UsersRound,
   UserRound,
   X,
@@ -27,6 +28,7 @@ const currentYear = new Date().getFullYear()
 const navigation = [
   { label: 'Home', href: '#home' },
   { label: 'Explore Rides', href: '#fleet' },
+  { label: 'Browse Vehicles', href: '/vehicles' },
   { label: 'How It Works', href: '#how-it-works' },
   { label: 'About Us', href: '#why-ridesharex' },
   { label: 'Contact', href: '#contact' },
@@ -150,6 +152,12 @@ function LandingNavigation({ user, onLogout, navigate }) {
     .map((part) => part[0])
     .join('')
     .toUpperCase()
+  const shopPath = user?.is_staff ? '/shop/admin' : '/shop'
+  const shopActionLabel = user?.is_staff
+    ? 'Review applications'
+    : user?.role === 'SHOP_OWNER'
+      ? 'Shop dashboard'
+      : 'Become a rental shop'
 
   return (
     <header className="landing-header">
@@ -167,22 +175,25 @@ function LandingNavigation({ user, onLogout, navigate }) {
       <nav id="landing-navigation" className={`landing-navigation${menuOpen ? ' landing-navigation-open' : ''}`} aria-label="Main navigation">
         <div className="landing-nav-links">
           {navigation.map((item) => (
-            <a key={item.href} href={item.href} onClick={closeMenu}>{item.label}</a>
+            <a key={item.href} href={item.href} onClick={(event) => { closeMenu(); if (item.href.startsWith('/')) navigate(event, item.href) }}>{item.label}</a>
           ))}
         </div>
         <div className="landing-nav-actions">
           {user ? (
-            <div className="landing-profile">
-              <button className="landing-profile-trigger" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} aria-haspopup="true" onClick={() => setProfileOpen((open) => !open)}>
-                <span className="landing-profile-avatar">{user.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" /> : initials || <UserRound aria-hidden="true" />}</span>
-                <span className="landing-profile-name">{(user.name || user.email).split(' ')[0]}</span>
-                <ChevronDown aria-hidden="true" />
-              </button>
-              {profileOpen && <div className="landing-profile-menu">
-                <a href="/account" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/account') }}><UserRound aria-hidden="true" /> My profile</a>
-                <button type="button" onClick={() => { closeMenu(); closeProfile(); onLogout() }}><LogOut aria-hidden="true" /> Sign out</button>
-              </div>}
-            </div>
+            <>
+              <a className="landing-button landing-button-shop" href={shopPath} onClick={(event) => { closeMenu(); navigate(event, shopPath) }}><Store aria-hidden="true" />{shopActionLabel}</a>
+              <div className="landing-profile">
+                <button className="landing-profile-trigger" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} aria-haspopup="true" onClick={() => setProfileOpen((open) => !open)}>
+                  <span className="landing-profile-avatar">{user.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" /> : initials || <UserRound aria-hidden="true" />}</span>
+                  <span className="landing-profile-name">{(user.name || user.email).split(' ')[0]}</span>
+                  <ChevronDown aria-hidden="true" />
+                </button>
+                {profileOpen && <div className="landing-profile-menu">
+                  <a href="/account" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/account') }}><UserRound aria-hidden="true" /> My profile</a>
+                  <button type="button" onClick={() => { closeMenu(); closeProfile(); onLogout() }}><LogOut aria-hidden="true" /> Sign out</button>
+                </div>}
+              </div>
+            </>
           ) : <>
             <a className="landing-login-link" href="/signin" onClick={closeMenu}>Log in</a>
             <a className="landing-button landing-button-light" href="/signup" onClick={closeMenu}>
@@ -345,7 +356,7 @@ export default function LandingPage({ user = null, onLogout, navigate }) {
               title={<>Find the right fit<br />for the road ahead.</>}
               description="A few example listings to help you picture the RideShareX experience. Vehicle information and availability are samples for now."
             />
-            <a className="landing-text-link" href="/signup">Create an account <ArrowUpRight aria-hidden="true" /></a>
+            <a className="landing-text-link" href="/vehicles" onClick={(event) => navigate(event, '/vehicles')}>Browse available vehicles <ArrowUpRight aria-hidden="true" /></a>
           </div>
           <div className="vehicle-grid">
             {vehicles.map((vehicle, index) => <VehicleCard key={vehicle.name} vehicle={vehicle} index={index} />)}

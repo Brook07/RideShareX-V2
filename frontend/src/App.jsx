@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react'
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google'
 import LandingPage from './pages/LandingPage.jsx'
+import ShopPortal from './pages/ShopPortal.jsx'
+import VehicleMarketplace from './pages/VehicleMarketplace.jsx'
 import './App.css'
 
 const routes = { signIn: '/signin', signUp: '/signup', forgotPassword: '/forgot-password' }
 const accountRoute = '/account'
+const shopRoute = '/shop'
+const adminShopRoute = '/shop/admin'
+const vehicleListRoute = '/vehicles'
 const copyrightYear = new Date().getFullYear()
 const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || ''
 
@@ -307,13 +312,14 @@ function SignIn({ navigate, onAuthenticated, onVerificationRequired, googleConfi
 
 function Divider() { return <div className="divider"><span /> <span>OR</span> <span /></div> }
 
-function AccountPage({ user, accessToken, onUserUpdated, onLogout }) {
+function AccountPage({ user, accessToken, onUserUpdated, onLogout, navigate }) {
   const [imageFailed, setImageFailed] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [form, setForm] = useState({ name: user.name || '', phone_number: user.phone_number || '' })
-  const name = user.name?.trim() || user.email
+    const name = user.name?.trim() || user.email
+  const roleName = user.role === 'SHOP_OWNER' ? 'Rental shop owner' : 'Customer'
   const initials = name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
 
   async function saveProfile(event) {
@@ -345,6 +351,9 @@ function AccountPage({ user, accessToken, onUserUpdated, onLogout }) {
   }
 
   return <AuthLayout><div className="auth-card account-card">
+    <a className="account-home-link" href="/" onClick={(event) => navigate(event, '/')} aria-label="Back to the RideShareX home page">
+      <span aria-hidden="true">←</span> Back to home
+    </a>
     <div className="eyebrow"><span /> YOUR RIDESHAREX PROFILE</div>
     <div className="profile-identity">
       <div className="profile-avatar">
@@ -358,7 +367,7 @@ function AccountPage({ user, accessToken, onUserUpdated, onLogout }) {
       <label>Full name<input autoComplete="name" maxLength={150} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} /></label>
       <label>Phone number<input autoComplete="tel" type="tel" maxLength={15} value={form.phone_number} onChange={(event) => setForm((current) => ({ ...current, phone_number: event.target.value }))} /></label>
       <p className="profile-readonly"><span>Email</span><strong>{user.email}</strong></p>
-      <p className="profile-readonly"><span>Account type</span><strong>{user.role}</strong></p>
+      <p className="profile-readonly"><span>Account type</span><strong>{roleName}</strong></p>
       <div className="profile-form-actions">
         <button className="primary-button" type="submit" disabled={isSaving}>{isSaving ? 'Saving…' : 'Save changes'}</button>
         <button className="profile-cancel" type="button" disabled={isSaving} onClick={() => { setForm({ name: user.name || '', phone_number: user.phone_number || '' }); setIsEditing(false); setNotice('') }}>Cancel</button>
@@ -367,10 +376,11 @@ function AccountPage({ user, accessToken, onUserUpdated, onLogout }) {
       <dl className="account-details">
         <div><dt>Email</dt><dd>{user.email}</dd></div>
         <div><dt>Phone</dt><dd>{user.phone_number || 'Not added'}</dd></div>
-        <div><dt>Account type</dt><dd>{user.role}</dd></div>
+        <div><dt>Account type</dt><dd>{roleName}</dd></div>
       </dl>
       <div className="profile-actions">
         <button className="primary-button" type="button" onClick={() => { setForm({ name: user.name || '', phone_number: user.phone_number || '' }); setNotice(''); setIsEditing(true) }}>Edit profile</button>
+        <button className="profile-cancel" type="button" onClick={(event) => navigate(event, user.is_staff ? adminShopRoute : shopRoute)}>{user.is_staff ? 'Review shop applications' : user.role === 'SHOP_OWNER' ? 'Manage rental shop' : 'Apply as a rental shop'}</button>
         <button className="profile-cancel" type="button" onClick={onLogout}>Sign out</button>
       </div>
     </>}
@@ -625,13 +635,14 @@ function AuthApp({ googleConfigured }) {
   }, [])
 
   useEffect(() => {
-    if (!sessionChecking && !auth && path === accountRoute) {
+    if (!sessionChecking && !auth && [accountRoute, shopRoute, adminShopRoute].includes(path)) {
       window.history.replaceState({}, '', routes.signIn)
     }
   }, [auth, path, sessionChecking])
 
   useEffect(() => {
-    if (auth?.user && path !== '/' && path !== accountRoute) {
+    const vehicleRoute = path === vehicleListRoute || /^\/vehicles\/\d+$/.test(path)
+    if (auth?.user && path !== '/' && path !== accountRoute && path !== shopRoute && path !== adminShopRoute && !vehicleRoute) {
       window.history.replaceState({}, '', '/')
     }
   }, [auth?.user, path])
@@ -662,8 +673,17 @@ function AuthApp({ googleConfigured }) {
   }
 
   if (path === '/') return <LandingPage user={auth?.user || null} onLogout={logout} navigate={navigate} />
+  if (path === vehicleListRoute) return <VehicleMarketplace user={auth?.user || null} navigate={navigate} />
+  const vehicleDetailMatch = path.match(/^\/vehicles\/(\d+)$/)
+  if (vehicleDetailMatch) return <VehicleMarketplace vehicleId={vehicleDetailMatch[1]} user={auth?.user || null} navigate={navigate} />
+  if ([shopRoute, adminShopRoute].includes(path) && sessionChecking) return <AuthLayout><p className="session-loading" role="status">Checking your session…</p></AuthLayout>
+  if ([shopRoute, adminShopRoute].includes(path) && !auth) return <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />
+  if (auth?.user && path === shopRoute) return <ShopPortal user={auth.user} accessToken={auth.access} onHome={(event) => navigate(event, '/')} />
+  if (auth?.user && path === adminShopRoute) return auth.user.is_staff
+    ? <ShopPortal user={auth.user} accessToken={auth.access} isAdmin onHome={(event) => navigate(event, '/')} />
+    : <LandingPage user={auth.user} onLogout={logout} navigate={navigate} />
   if (path === accountRoute && sessionChecking) return <AuthLayout><p className="session-loading" role="status">Checking your session…</p></AuthLayout>
-  if (auth?.user && path === accountRoute) return <AccountPage user={auth.user} accessToken={auth.access} onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onLogout={logout} />
+  if (auth?.user && path === accountRoute) return <AccountPage user={auth.user} accessToken={auth.access} onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onLogout={logout} navigate={navigate} />
   if (auth?.user) return <LandingPage user={auth.user} onLogout={logout} navigate={navigate} />
   if (auth) return <AuthLayout><p className="session-loading" role="status">Loading your account…</p></AuthLayout>
   if (path === accountRoute) return <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />

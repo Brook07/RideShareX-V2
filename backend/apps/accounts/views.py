@@ -24,7 +24,9 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import GoogleRegistrationChallenge, User
+from .models import GoogleRegistrationChallenge, RentalShop, User
+from .permissions import IsPlatformAdmin, is_platform_admin
+from .serializers import RentalShopSerializer
 
 REFRESH_COOKIE_NAME = 'ridesharex_refresh'
 OTP_TTL = timedelta(minutes=5)
@@ -58,6 +60,7 @@ def user_payload(user):
 		'role': user.role,
 		'phone_number': user.phone_number,
 		'picture': user.google_picture_url or None,
+		'is_staff': user.is_staff or user.is_superuser,
 	}
 
 
@@ -700,6 +703,95 @@ class MeView(APIView):
 			return Response({'detail': 'Provide a name or phone number to update.'}, status=status.HTTP_400_BAD_REQUEST)
 		request.user.save(update_fields=updates)
 		return Response({'user': user_payload(request.user)})
+
+
+class RentalShopApplicationView(APIView):
+	permission_classes = [IsAuthenticated]
+
+	def get(self, request):
+		shop = RentalShop.objects.filter(owner=request.user).first()
+		if shop is None:
+			return Response({'shop': None})
+		return Response({'shop': RentalShopSerializer(shop).data})
+
+	def post(self, request):
+		if is_platform_admin(request.user):
+			return Response({'detail': 'Platform administrators do not need a rental shop application.'}, status=status.HTTP_400_BAD_REQUEST)
+		try:
+			with transaction.atomic():
+				owner = User.objects.select_for_update().get(pk=request.user.pk)
+				shop = RentalShop.objects.filter(owner=owner).first()
+				if shop and shop.approval_status != RentalShop.ApprovalStatus.REJECTED:
+					return Response({'detail': 'A shop application already exists for this account.'}, status=status.HTTP_409_CONFLICT)
+				is_new_application = shop is None
+				serializer = RentalShopSerializer(instance=shop, data=request.data)
+				serializer.is_valid(raise_exception=True)
+				shop = serializer.save(
+					owner=owner,
+					approval_status=RentalShop.ApprovalStatus.PENDING,
+					verified_by=None,
+					reviewed_at=None,
+					review_notes='',
+				)
+		except IntegrityError:
+			return Response({'detail': 'A shop application already exists for this account.'}, status=status.HTTP_409_CONFLICT)
+		return Response({'shop': RentalShopSerializer(shop).data}, status=status.HTTP_201_CREATED if is_new_application else status.HTTP_200_OK)
+
+
+class MyRentalShopView(APIView):
+	permission_classes = [IsAuthenticated]
+
+	def get(self, request):
+		shop = RentalShop.objects.filter(owner=request.user).first()
+		if shop is None:
+			return Response({'detail': 'No rental shop application was found.'}, status=status.HTTP_404_NOT_FOUND)
+		return Response({'shop': RentalShopSerializer(shop).data})
+
+	def patch(self, request):
+		shop = RentalShop.objects.filter(owner=request.user).first()
+		if shop is None:
+			return Response({'detail': 'No rental shop application was found.'}, status=status.HTTP_404_NOT_FOUND)
+		serializer = RentalShopSerializer(shop, data=request.data, partial=True)
+		serializer.is_valid(raise_exception=True)
+		shop = serializer.save()
+		return Response({'shop': RentalShopSerializer(shop).data})
+
+
+class RentalShopAdminListView(APIView):
+	permission_classes = [IsPlatformAdmin]
+
+	def get(self, request):
+		shops = RentalShop.objects.select_related('owner', 'verified_by').all()
+		status_filter = request.query_params.get('status')
+		if status_filter in RentalShop.ApprovalStatus.values:
+			shops = shops.filter(approval_status=status_filter)
+		return Response({'shops': RentalShopSerializer(shops, many=True).data})
+
+
+class RentalShopReviewView(APIView):
+	permission_classes = [IsPlatformAdmin]
+
+	def post(self, request, shop_id):
+		action = request.data.get('action')
+		if action not in (RentalShop.ApprovalStatus.APPROVED, RentalShop.ApprovalStatus.REJECTED):
+			return Response({'action': ['Choose approved or rejected.']}, status=status.HTTP_400_BAD_REQUEST)
+		try:
+			shop = RentalShop.objects.select_related('owner').get(pk=shop_id)
+		except RentalShop.DoesNotExist:
+			return Response({'detail': 'Rental shop application not found.'}, status=status.HTTP_404_NOT_FOUND)
+		notes = request.data.get('review_notes', '')
+		if not isinstance(notes, str):
+			return Response({'review_notes': ['Enter text for review notes.']}, status=status.HTTP_400_BAD_REQUEST)
+		with transaction.atomic():
+			shop = RentalShop.objects.select_for_update().select_related('owner').get(pk=shop_id)
+			shop.approval_status = action
+			shop.verified_by = request.user
+			shop.reviewed_at = timezone.now()
+			shop.review_notes = notes.strip()
+			shop.save(update_fields=['approval_status', 'verified_by', 'reviewed_at', 'review_notes', 'updated_at'])
+			shop.owner.role = 'SHOP_OWNER' if action == RentalShop.ApprovalStatus.APPROVED else 'CUSTOMER'
+			shop.owner.save(update_fields=['role'])
+		return Response({'shop': RentalShopSerializer(shop).data})
 
 
 class RefreshView(APIView):

@@ -83,6 +83,10 @@
 .profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .profile-identity h1 { min-width: 0; overflow-wrap: anywhere; }
 .account-card .account-details { margin-top: 0; }
+.account-home-link { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 18px; color: #24465b; font-size: 12px; font-weight: 600; text-decoration: none; }
+.account-home-link span { font-size: 18px; line-height: 1; }
+.account-home-link:hover { color: #4f8baa; }
+.account-home-link:focus-visible { border-radius: 3px; outline: 3px solid rgb(87 126 137 / 30%); outline-offset: 4px; }
 .google-registration-card .intro strong { color: #172c40; font-weight: 600; }
 .google-registration-form { display: grid; gap: 15px; }
 .google-resend-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #65717d; font-size: 10px; }

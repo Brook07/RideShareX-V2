@@ -1,0 +1,106 @@
+.vehicle-marketplace { min-height: 100svh; color: #17212b; background: #f7f6f2; }
+.market-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 22px clamp(22px, 6vw, 84px); border-bottom: 1px solid #e2e5e8; background: #fff; }
+.market-brand { color: #101d2b; font-size: 20px; font-weight: 700; letter-spacing: -.04em; text-decoration: none; }
+.market-brand span { color: #b38454; }
+.market-header nav { display: flex; align-items: center; gap: 23px; color: #65717d; font-size: 12px; }
+.market-header nav a { color: #24465b; text-decoration: none; }
+.market-header nav a:hover { text-decoration: underline; }
+.market-hero { padding: clamp(56px, 9vw, 112px) 24px clamp(54px, 7vw, 88px); color: #fff; background: linear-gradient(120deg, rgb(16 29 43 / 94%), rgb(36 70 91 / 87%)), url('https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1800&q=85') center / cover; }
+.market-hero > * { display: block; width: min(100%, 1120px); margin-inline: auto; }
+.market-hero > p, .market-eyebrow { color: #e0c18c; font-size: 10px; font-weight: 700; letter-spacing: .16em; }
+.market-hero h1 { margin-top: 15px; margin-bottom: 13px; font-family: 'Plus Jakarta Sans', sans-serif; font-size: clamp(36px, 6vw, 70px); font-weight: 500; letter-spacing: -.045em; line-height: 1.08; }
+.market-hero > span { color: rgb(255 255 255 / 78%); font-size: 14px; line-height: 1.6; }
+.market-results { width: min(1120px, calc(100% - 40px)); min-height: 350px; margin: 0 auto; padding: 45px 0 78px; }
+.market-filters { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1px solid #e2e5e8; background: #fff; }
+.market-search { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 120px; padding: 0 8px; color: #82909a; }
+.market-search svg { width: 17px; height: 17px; }
+.market-search input { width: 100%; min-height: 42px; border: 0; outline: 0; color: #17212b; background: transparent; font: inherit; font-size: 12px; }
+.market-category-select select { min-height: 42px; padding: 0 12px; border: 1px solid #e2e5e8; border-radius: 2px; color: #40505c; background: #fff; font: inherit; font-size: 11px; }
+.market-filters > button, .market-empty button { min-height: 42px; padding: 0 17px; border: 0; color: #fff; background: #172c40; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.market-filters > button:hover, .market-empty button:hover { background: #24465b; }
+.market-count { margin: 25px 0 14px; color: #65717d; font-size: 11px; }
+.market-vehicle-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 19px; }
+.market-vehicle-card { min-width: 0; overflow: hidden; border: 1px solid #e2e5e8; color: inherit; background: #fff; text-decoration: none; transition: transform .18s ease, box-shadow .18s ease; }
+.market-vehicle-card:hover { box-shadow: 0 13px 30px rgb(16 29 43 / 9%); transform: translateY(-3px); }
+.market-vehicle-image { position: relative; display: grid; height: 220px; overflow: hidden; place-items: center; color: #65717d; background: #e9eceb; text-transform: capitalize; }
+.market-vehicle-image img { width: 100%; height: 100%; object-fit: cover; transition: transform .3s ease; }
+.market-vehicle-card:hover .market-vehicle-image img { transform: scale(1.03); }
+.market-category { position: absolute; right: 12px; bottom: 12px; padding: 6px 9px; color: #17212b; background: rgb(255 255 255 / 93%); font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.market-vehicle-content { padding: 17px; }
+.market-vehicle-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.market-vehicle-title p { margin: 0 0 3px; color: #8a6445; font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.market-vehicle-title h2 { margin: 0; color: #172c40; font-size: 17px; font-weight: 600; }
+.market-vehicle-title > strong { flex: 0 0 auto; color: #172c40; font-size: 14px; }
+.market-vehicle-title > strong span { color: #82909a; font-size: 9px; font-weight: 400; }
+.market-vehicle-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 17px; padding-top: 12px; border-top: 1px solid #eef0ef; color: #65717d; font-size: 10px; }
+.market-vehicle-meta span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.market-vehicle-meta span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.market-vehicle-meta svg { flex: 0 0 auto; width: 13px; height: 13px; }
+.market-state { padding: 60px 15px; color: #65717d; text-align: center; font-size: 13px; }
+.market-error { color: #8f352d; }
+.market-empty { padding: 60px 20px; text-align: center; }
+.market-empty h2 { margin: 0; color: #172c40; font-size: 22px; }
+.market-empty p { color: #65717d; font-size: 13px; }
+.market-empty button { margin-top: 10px; }
+.market-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 25px clamp(22px, 6vw, 84px); border-top: 1px solid #e2e5e8; color: #65717d; background: #fff; font-size: 10px; }
+.market-footer span:first-child { color: #172c40; font-weight: 700; }
+.vehicle-detail { width: min(1120px, calc(100% - 40px)); margin: 0 auto; padding: 34px 0 80px; }
+.market-back-button { display: inline-flex; align-items: center; gap: 8px; padding: 8px 0; border: 0; color: #405c72; background: transparent; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; }
+.market-back-button svg { width: 15px; height: 15px; }
+.market-back-button:hover { color: #172c40; }
+.vehicle-detail-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr); gap: clamp(28px, 5vw, 68px); margin-top: 24px; }
+.vehicle-main-image { display: grid; height: clamp(300px, 45vw, 530px); overflow: hidden; place-items: center; color: #65717d; background: #e9eceb; font-size: 20px; text-transform: capitalize; }
+.vehicle-main-image img { width: 100%; height: 100%; object-fit: cover; }
+.vehicle-thumbnails { display: flex; gap: 9px; margin-top: 10px; overflow-x: auto; }
+.vehicle-thumbnails button { flex: 0 0 76px; width: 76px; height: 60px; overflow: hidden; padding: 0; border: 2px solid transparent; background: #e9eceb; cursor: pointer; }
+.vehicle-thumbnails .vehicle-thumbnail-active { border-color: #24465b; }
+.vehicle-thumbnails img { width: 100%; height: 100%; object-fit: cover; }
+.vehicle-detail-summary { align-self: center; }
+.vehicle-detail-category { display: inline-block; padding: 6px 9px; color: #745921; background: #f3e5bb; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.vehicle-detail-brand { margin: 26px 0 3px; color: #8a6445; font-size: 11px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.vehicle-detail-summary h1 { margin: 0; color: #101d2b; font-family: 'Plus Jakarta Sans', sans-serif; font-size: clamp(35px, 4vw, 52px); letter-spacing: -.04em; line-height: 1.1; }
+.vehicle-detail-price { margin: 20px 0; color: #172c40; font-size: 27px; font-weight: 700; }
+.vehicle-detail-price span { color: #65717d; font-size: 13px; font-weight: 400; }
+.vehicle-detail-description { color: #65717d; font-size: 13px; line-height: 1.75; white-space: pre-line; }
+.vehicle-shop-summary { display: flex; gap: 12px; margin: 25px 0; padding: 17px 0; border-top: 1px solid #e2e5e8; border-bottom: 1px solid #e2e5e8; }
+.vehicle-shop-icon { display: grid; flex: 0 0 38px; width: 38px; height: 38px; place-items: center; color: #24465b; background: #e8efec; }
+.vehicle-shop-icon svg { width: 18px; height: 18px; }
+.vehicle-shop-summary > div { display: grid; gap: 4px; }
+.vehicle-shop-summary > div > span { color: #8a6445; font-size: 8px; font-weight: 700; letter-spacing: .12em; }
+.vehicle-shop-summary strong { color: #172c40; font-size: 13px; }
+.vehicle-shop-summary p, .vehicle-shop-summary a { margin: 0; color: #65717d; font-size: 11px; text-decoration: none; }
+.vehicle-shop-summary a:hover { text-decoration: underline; }
+.vehicle-book-button { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 52px; border: 0; color: #fff; background: #172c40; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.vehicle-book-button:hover { background: #24465b; }
+.vehicle-book-button svg { width: 16px; height: 16px; }
+.vehicle-booking-notice { padding: 12px; color: #655c45; background: #fffbf0; font-size: 11px; line-height: 1.55; }
+.vehicle-specifications { max-width: 760px; margin-top: 70px; }
+.vehicle-specifications .market-eyebrow { margin-bottom: 9px; }
+.vehicle-specifications h2 { margin: 0 0 19px; color: #172c40; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 27px; }
+.vehicle-specifications > p:last-child { color: #65717d; font-size: 12px; }
+.vehicle-specifications dl { margin: 0; border-top: 1px solid #e2e5e8; }
+.vehicle-specifications dl div { display: grid; grid-template-columns: minmax(120px, .7fr) 1.3fr; gap: 20px; padding: 13px 0; border-bottom: 1px solid #e2e5e8; font-size: 12px; }
+.vehicle-specifications dt { color: #65717d; text-transform: capitalize; }
+.vehicle-specifications dd { margin: 0; color: #172c40; font-weight: 600; overflow-wrap: anywhere; }
+.vehicle-marketplace button:focus-visible, .vehicle-marketplace a:focus-visible, .vehicle-marketplace select:focus-visible, .vehicle-marketplace input:focus-visible { outline: 3px solid rgb(87 126 137 / 35%); outline-offset: 3px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+@media (max-width: 800px) {
+  .market-vehicle-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vehicle-detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .vehicle-detail-summary { max-width: 640px; }
+  .vehicle-detail-brand { margin-top: 18px; }
+}
+@media (max-width: 560px) {
+  .market-header nav { gap: 12px; font-size: 10px; }
+  .market-filters { align-items: stretch; flex-wrap: wrap; }
+  .market-search { flex-basis: 100%; }
+  .market-category-select { flex: 1; }
+  .market-category-select select { width: 100%; }
+  .market-filters > button { min-width: 85px; }
+  .market-vehicle-grid { grid-template-columns: minmax(0, 1fr); }
+  .market-vehicle-image { height: 230px; }
+  .market-footer { align-items: flex-start; flex-direction: column; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .market-vehicle-card, .market-vehicle-image img { transition: none; }
+}
