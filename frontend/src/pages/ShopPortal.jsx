@@ -1,0 +1,165 @@
+import { useCallback, useEffect, useState } from 'react'
+import './ShopPortal.css'
+import VehicleManager from './VehicleManager.jsx'
+
+const emptyShop = { shop_name: '', contact_number: '', address: '', business_registration_number: '', business_registration_details: '' }
+
+async function request(path, accessToken, options = {}) {
+  let response
+  try {
+    response = await fetch(path, {
+      ...options,
+      headers: { Authorization: `Bearer ${accessToken}`, ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
+    })
+  } catch {
+    throw new Error('Could not reach the RideShareX API. Make sure Django is running on port 8000.')
+  }
+  const responseText = response.status === 204 ? '' : await response.text()
+  let data = {}
+  try {
+    data = responseText ? JSON.parse(responseText) : {}
+  } catch {
+    data = {}
+  }
+  if (!response.ok) {
+    const message = data.detail
+      || Object.values(data).flat().find((value) => typeof value === 'string')
+      || (response.status >= 500
+        ? `Django returned HTTP ${response.status}. Check the backend terminal; the database migrations may need to be applied.`
+        : `The request failed with HTTP ${response.status}.`)
+    throw new Error(message)
+  }
+  return data
+}
+
+function ShopFields({ form, onChange }) {
+  return <div className="shop-fields">
+    <label>Shop name<input required maxLength={150} value={form.shop_name} onChange={onChange('shop_name')} /></label>
+    <label>Contact number<input required maxLength={20} type="tel" value={form.contact_number} onChange={onChange('contact_number')} /></label>
+    <label>Business address<input required maxLength={255} value={form.address} onChange={onChange('address')} /></label>
+    <label>Business registration number<input required maxLength={100} value={form.business_registration_number} onChange={onChange('business_registration_number')} /></label>
+    <label className="shop-details-field">Registration details<textarea rows={4} value={form.business_registration_details} onChange={onChange('business_registration_details')} placeholder="Add any additional registration information" /></label>
+  </div>
+}
+
+export default function ShopPortal({ user, accessToken, isAdmin = false, onHome }) {
+  const [shop, setShop] = useState(null)
+  const [applications, setApplications] = useState([])
+  const [form, setForm] = useState(emptyShop)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [isEditing, setIsEditing] = useState(false)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+
+  const loadShop = useCallback(async () => {
+    try {
+      if (isAdmin) {
+        const data = await request('/api/auth/shops/admin/applications/?status=pending', accessToken)
+        setApplications(data.shops)
+      } else {
+        const data = await request('/api/auth/shops/application/', accessToken)
+        setShop(data.shop)
+        setForm(data.shop ? {
+          shop_name: data.shop.shop_name,
+          contact_number: data.shop.contact_number,
+          address: data.shop.address,
+          business_registration_number: data.shop.business_registration_number,
+          business_registration_details: data.shop.business_registration_details || '',
+        } : emptyShop)
+      }
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setLoading(false)
+    }
+  }, [accessToken, isAdmin])
+
+  useEffect(() => { void Promise.resolve().then(loadShop) }, [loadShop])
+
+  useEffect(() => {
+    if (isAdmin || shop?.approval_status !== 'pending') return undefined
+    let active = true
+    const refreshStatus = () => {
+      request('/api/auth/shops/application/', accessToken)
+        .then((data) => { if (active) setShop(data.shop) })
+        .catch(() => {})
+    }
+    const intervalId = window.setInterval(refreshStatus, 20000)
+    window.addEventListener('focus', refreshStatus)
+    return () => {
+      active = false
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', refreshStatus)
+    }
+  }, [accessToken, isAdmin, shop?.approval_status])
+
+  function onChange(field) {
+    return (event) => setForm((current) => ({ ...current, [field]: event.target.value }))
+  }
+
+  async function saveShop(event) {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const resubmitting = shop?.approval_status === 'rejected'
+      const data = await request(
+        resubmitting ? '/api/auth/shops/application/' : shop ? '/api/auth/shops/me/' : '/api/auth/shops/application/',
+        accessToken,
+        { method: resubmitting ? 'POST' : shop ? 'PATCH' : 'POST', body: JSON.stringify(form) },
+      )
+      setShop(data.shop)
+      setIsEditing(false)
+      setNotice(resubmitting ? 'Your updated application has been sent for review.' : shop ? 'Shop details saved.' : 'Your application has been submitted for review.')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function reviewShop(shopId, action) {
+    setError('')
+    try {
+      await request(`/api/auth/shops/admin/applications/${shopId}/review/`, accessToken, {
+        method: 'POST', body: JSON.stringify({ action }),
+      })
+      setApplications((items) => items.filter((item) => item.id !== shopId))
+      setNotice(`Application ${action}.`)
+    } catch (requestError) {
+      setError(requestError.message)
+    }
+  }
+
+  const approved = shop?.approval_status === 'approved'
+  const canEdit = !approved || isEditing
+
+  return <main className="shop-portal">
+    <header className="shop-portal-header"><a href="/" onClick={onHome} className="shop-home-link">← RideShareX</a><span>{isAdmin ? 'PLATFORM ADMINISTRATION' : approved ? 'RENTAL SHOP DASHBOARD' : 'RENTAL PARTNER PROGRAM'}</span></header>
+    <section className="shop-portal-content">
+      {loading ? <p role="status">Loading shop information…</p> : isAdmin ? <>
+        <p className="shop-eyebrow">APPLICATION REVIEW</p><h1>Pending shop applications</h1><p className="shop-lead">Review business information before granting vehicle listing access.</p>
+        {!applications.length && <p className="shop-empty">There are no applications waiting for review.</p>}
+        <div className="shop-application-list">{applications.map((application) => <article className="shop-application" key={application.id}>
+          <div className="shop-application-title"><div><h2>{application.shop_name}</h2><p>{application.owner_name} · {application.owner_email}</p></div><span className="shop-status status-pending">Pending</span></div>
+          <dl><div><dt>Contact</dt><dd>{application.contact_number}</dd></div><div><dt>Address</dt><dd>{application.address}</dd></div><div><dt>Registration</dt><dd>{application.business_registration_number}</dd></div></dl>
+          {application.business_registration_details && <p className="shop-review-details">{application.business_registration_details}</p>}
+          <div className="shop-review-actions"><button type="button" className="shop-approve" onClick={() => reviewShop(application.id, 'approved')}>Approve shop</button><button type="button" className="shop-reject" onClick={() => reviewShop(application.id, 'rejected')}>Reject</button></div>
+        </article>)}</div>
+      </> : <>
+        <p className="shop-eyebrow">{approved ? 'YOUR RENTAL BUSINESS' : 'BECOME A RENTAL PARTNER'}</p>
+        <h1>{approved ? `Welcome, ${shop.shop_name}` : shop ? 'Your shop application' : 'Register your rental shop'}</h1>
+        <p className="shop-lead">{approved ? 'Your shop is approved. You can manage your business profile here.' : 'Submit your business details for review. Vehicle listing access is enabled after approval.'}</p>
+        {shop && <div className={`shop-status-banner status-${shop.approval_status}`}><span className="shop-status">{shop.approval_status}</span><span>{shop.approval_status === 'pending' ? 'Your application is waiting for review. This dashboard refreshes automatically after approval.' : shop.approval_status === 'rejected' ? 'Your application was declined. Update your details and submit it again.' : `Approved${shop.reviewed_at ? ` on ${new Date(shop.reviewed_at).toLocaleDateString()}` : ''}.`}</span></div>}
+        {approved && <><section className="shop-dashboard-note"><div><h2>Shop dashboard</h2><p>Manage your active listings and the shop information customers see.</p></div><button type="button" onClick={() => setIsEditing(true)}>Edit shop profile</button></section><VehicleManager accessToken={accessToken} /></>}
+        {canEdit && <form className="shop-form" onSubmit={saveShop}><ShopFields form={form} onChange={onChange} /><div className="shop-form-actions"><button className="shop-submit" type="submit" disabled={saving}>{saving ? 'Saving…' : shop?.approval_status === 'rejected' ? 'Resubmit application' : shop ? 'Save application details' : 'Submit for approval'}</button>{approved && <button className="shop-edit-cancel" type="button" onClick={() => { setForm({ shop_name: shop.shop_name, contact_number: shop.contact_number, address: shop.address, business_registration_number: shop.business_registration_number, business_registration_details: shop.business_registration_details || '' }); setIsEditing(false) }}>Cancel</button>}</div></form>}
+        {shop?.review_notes && <p className="shop-review-details"><strong>Administrator notes:</strong> {shop.review_notes}</p>}
+      </>}
+      {error && <p className="shop-error" role="alert">{error}</p>}{notice && <p className="shop-notice" role="status">{notice}</p>}
+      <button className="shop-back-button" type="button" onClick={onHome}>Return to RideShareX</button>
+      {!isAdmin && <p className="shop-account-caption">Signed in as {user.name || user.email}</p>}
+    </section>
+  </main>
+}

@@ -13,15 +13,14 @@ class User(AbstractUser):
     google_picture_url = models.URLField(max_length=500, blank=True)
 
     ROLE_CHOICES = [
-        ('RENTER', 'Renter'),
-        ('OWNER', 'Owner'),
-        ('ADMIN', 'Admin'),
+        ('CUSTOMER', 'Customer'),
+        ('SHOP_OWNER', 'Rental shop owner'),
     ]
 
     role = models.CharField(
         max_length=10,
         choices=ROLE_CHOICES,
-        default='RENTER'
+        default='CUSTOMER'
     )
 
     phone_number = models.CharField(
@@ -59,3 +58,45 @@ class GoogleRegistrationChallenge(models.Model):
     last_sent_at = models.DateTimeField(null=True, blank=True)
     send_count = models.PositiveSmallIntegerField(default=0)
     attempts = models.PositiveSmallIntegerField(default=0)
+
+
+class RentalShop(models.Model):
+    class ApprovalStatus(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+
+    shop_name = models.CharField(max_length=150)
+    owner = models.OneToOneField(
+        User,
+        on_delete=models.CASCADE,
+        related_name='rental_shop',
+    )
+    contact_number = models.CharField(max_length=20)
+    address = models.CharField(max_length=255)
+    business_registration_number = models.CharField(max_length=100)
+    business_registration_details = models.TextField(blank=True)
+    approval_status = models.CharField(
+        max_length=12,
+        choices=ApprovalStatus.choices,
+        default=ApprovalStatus.PENDING,
+        db_index=True,
+    )
+    verified_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='verified_rental_shops',
+        limit_choices_to={'is_staff': True},
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    review_notes = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.shop_name} ({self.get_approval_status_display()})'

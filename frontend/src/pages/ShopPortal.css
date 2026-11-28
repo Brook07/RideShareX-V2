@@ -1,0 +1,95 @@
+.shop-portal { min-height: 100svh; color: #17212b; background: #f7f6f2; }
+.shop-portal-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; max-width: 1120px; margin: auto; padding: 28px clamp(20px, 5vw, 64px); border-bottom: 1px solid #e2e5e8; color: #65717d; font-size: 10px; font-weight: 600; letter-spacing: .13em; }
+.shop-home-link { color: #172c40; font-size: 16px; font-weight: 700; letter-spacing: 0; text-decoration: none; }
+.shop-portal-content { width: min(100% - 40px, 760px); margin: 0 auto; padding: clamp(48px, 8vw, 90px) 0; }
+.shop-eyebrow { margin: 0 0 12px; color: #8a6445; font-size: 10px; font-weight: 700; letter-spacing: .16em; }
+.shop-portal-content > h1 { margin: 0; color: #101d2b; font-family: 'Plus Jakarta Sans', sans-serif; font-size: clamp(30px, 5vw, 48px); letter-spacing: -.04em; line-height: 1.13; }
+.shop-lead { max-width: 600px; margin: 14px 0 30px; color: #65717d; font-size: 15px; line-height: 1.7; }
+.shop-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.shop-fields label { display: grid; gap: 8px; color: #172c40; font-size: 12px; font-weight: 600; }
+.shop-fields input, .shop-fields textarea { width: 100%; min-height: 48px; padding: 12px; border: 1px solid #d9dfe1; border-radius: 4px; color: #17212b; background: #fff; font: inherit; font-size: 13px; }
+.shop-fields textarea { resize: vertical; }
+.shop-fields input:focus, .shop-fields textarea:focus { border-color: #6f9f9c; outline: 3px solid rgb(111 159 156 / 15%); }
+.shop-details-field { grid-column: 1 / -1; }
+.shop-submit, .shop-approve, .shop-reject, .shop-dashboard-note button { min-height: 46px; padding: 0 18px; border: 0; border-radius: 4px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.shop-submit, .shop-approve { color: #fff; background: #172c40; }
+.shop-submit { min-width: 210px; margin-top: 22px; }
+.shop-form-actions { display: flex; align-items: center; gap: 12px; }
+.shop-edit-cancel { min-height: 46px; margin-top: 22px; padding: 0 18px; border: 1px solid #d9dfe1; border-radius: 4px; color: #24465b; background: #fff; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.shop-submit:hover:not(:disabled), .shop-approve:hover { background: #24465b; }
+.shop-submit:disabled { opacity: .55; cursor: wait; }
+.shop-status-banner { display: flex; align-items: center; gap: 14px; margin: 26px 0; padding: 16px; border: 1px solid #e4d7b7; color: #655c45; background: #fffbf0; font-size: 13px; line-height: 1.5; }
+.shop-status { flex: 0 0 auto; padding: 6px 9px; border-radius: 20px; color: #745921; background: #f3e5bb; font-size: 10px; font-weight: 700; text-transform: uppercase; }
+.status-approved .shop-status { color: #315d57; background: #dcece6; }
+.status-rejected .shop-status { color: #8f352d; background: #f6dfdb; }
+.shop-dashboard-note { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin: 30px 0; padding: 22px; border: 1px solid #e2e5e8; background: #fff; }
+.shop-dashboard-note h2 { margin: 0 0 7px; font-size: 17px; }
+.shop-dashboard-note p { margin: 0; color: #65717d; font-size: 12px; line-height: 1.6; }
+.shop-dashboard-note button { flex: 0 0 auto; border: 1px solid #d9dfe1; color: #24465b; background: #fff; }
+.shop-form { margin-top: 26px; }
+.shop-back-button { display: block; margin: 28px auto 0; padding: 8px; border: 0; color: #24465b; background: transparent; font: inherit; font-size: 12px; cursor: pointer; }
+.shop-account-caption { margin: 10px 0 0; color: #8a949e; font-size: 11px; text-align: center; }
+.shop-empty { padding: 28px; border: 1px solid #e2e5e8; color: #65717d; background: #fff; text-align: center; }
+.shop-application-list { display: grid; gap: 18px; margin-top: 28px; }
+.shop-application { padding: 24px; border: 1px solid #e2e5e8; background: #fff; }
+.shop-application-title { display: flex; justify-content: space-between; gap: 16px; }
+.shop-application-title h2 { margin: 0 0 5px; font-size: 19px; }
+.shop-application-title p { margin: 0; color: #65717d; font-size: 12px; }
+.shop-application-title .shop-status { height: max-content; }
+.shop-application dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px 22px; margin: 22px 0 0; }
+.shop-application dl div { min-width: 0; }
+.shop-application dt { margin-bottom: 4px; color: #65717d; font-size: 10px; }
+.shop-application dd { margin: 0; overflow-wrap: anywhere; font-size: 12px; font-weight: 600; }
+.shop-review-details { padding: 13px 15px; color: #65717d; background: #f4f5f3; font-size: 12px; line-height: 1.6; }
+.shop-review-actions { display: flex; gap: 10px; margin-top: 20px; }
+.shop-reject { border: 1px solid #e4c9c4; color: #8f352d; background: #fff; }
+.shop-error, .shop-notice { margin: 18px 0 0; padding: 13px; font-size: 12px; line-height: 1.5; }
+.shop-error { color: #8f352d; background: #fff1ee; }
+.shop-notice { color: #315d57; background: #edf5f0; }
+.shop-portal button:focus-visible, .shop-portal a:focus-visible { outline: 3px solid rgb(87 126 137 / 35%); outline-offset: 3px; }
+.vehicle-manager { margin-top: 52px; }
+.vehicle-manager-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 18px; margin-bottom: 19px; }
+.vehicle-manager-heading .shop-eyebrow { margin-bottom: 8px; }
+.vehicle-manager-heading h2 { margin: 0; color: #101d2b; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 27px; letter-spacing: -.03em; }
+.vehicle-manager-heading p:not(.shop-eyebrow) { margin: 7px 0 0; color: #65717d; font-size: 12px; line-height: 1.55; }
+.vehicle-count { flex: 0 0 auto; color: #65717d; font-size: 11px; }
+.vehicle-editor { margin-bottom: 25px; padding: 22px; border: 1px solid #e2e5e8; background: #fff; }
+.vehicle-editor-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 19px; }
+.vehicle-editor-heading h3 { margin: 0; color: #172c40; font-size: 16px; }
+.vehicle-editor-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.vehicle-editor-fields label { display: grid; gap: 7px; min-width: 0; color: #172c40; font-size: 11px; font-weight: 600; }
+.vehicle-editor-fields input:not([type='checkbox']), .vehicle-editor-fields select, .vehicle-editor-fields textarea { width: 100%; min-width: 0; min-height: 43px; padding: 10px; border: 1px solid #d9dfe1; border-radius: 3px; color: #17212b; background: #fff; font: inherit; font-size: 12px; }
+.vehicle-editor-fields textarea { resize: vertical; }
+.vehicle-editor-fields input:focus, .vehicle-editor-fields select:focus, .vehicle-editor-fields textarea:focus { border-color: #6f9f9c; outline: 3px solid rgb(111 159 156 / 14%); }
+.vehicle-editor-wide { grid-column: 1 / -1; }
+.vehicle-field-hint { color: #82909a; font-size: 10px; font-weight: 400; line-height: 1.5; }
+.vehicle-active-toggle { display: flex !important; align-items: center; gap: 8px !important; }
+.vehicle-active-toggle input { accent-color: #24465b; }
+.vehicle-text-button { padding: 6px; border: 0; color: #65717d; background: transparent; font: inherit; font-size: 11px; cursor: pointer; }
+.managed-vehicle-list { display: grid; gap: 12px; }
+.managed-vehicle { display: flex; align-items: center; gap: 16px; min-width: 0; padding: 13px; border: 1px solid #e2e5e8; background: #fff; }
+.managed-vehicle-inactive { opacity: .72; }
+.managed-vehicle-image { flex: 0 0 86px; width: 86px; height: 68px; object-fit: cover; background: #e9eceb; }
+.managed-vehicle-placeholder { display: grid; place-items: center; color: #65717d; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+.managed-vehicle-copy { flex: 1; min-width: 0; }
+.managed-vehicle-category { color: #8a6445; font-size: 9px; font-weight: 700; text-transform: uppercase; }
+.managed-vehicle-copy h3 { overflow: hidden; margin: 4px 0; color: #172c40; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.managed-vehicle-copy p { margin: 0; color: #24465b; font-size: 11px; font-weight: 600; }
+.managed-vehicle-copy p span { color: #82909a; font-weight: 400; }
+.managed-vehicle-actions { display: flex; flex: 0 0 auto; gap: 7px; }
+.managed-vehicle-actions button { min-height: 34px; padding: 0 10px; border: 1px solid #d9dfe1; color: #24465b; background: #fff; font: inherit; font-size: 10px; font-weight: 600; cursor: pointer; }
+.managed-vehicle-actions .managed-vehicle-delete { border-color: #ead6d1; color: #8f352d; }
+.shop-portal .shop-submit { width: auto; }
+@media (max-width: 600px) {
+  .shop-portal-header { align-items: flex-start; padding: 20px; font-size: 8px; }
+  .shop-fields, .shop-application dl { grid-template-columns: 1fr; }
+  .shop-details-field { grid-column: auto; }
+  .shop-status-banner, .shop-dashboard-note, .shop-application-title { align-items: flex-start; flex-direction: column; }
+  .shop-dashboard-note button { width: 100%; }
+  .vehicle-manager-heading { align-items: flex-start; }
+  .vehicle-editor-fields { grid-template-columns: 1fr; }
+  .vehicle-editor-wide { grid-column: auto; }
+  .managed-vehicle { align-items: flex-start; flex-wrap: wrap; }
+  .managed-vehicle-actions { width: 100%; }
+  .managed-vehicle-actions button { flex: 1; }
+}
