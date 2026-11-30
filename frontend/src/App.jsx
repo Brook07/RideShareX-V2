@@ -674,17 +674,19 @@ function AuthApp({ googleConfigured }) {
   }
 
   if (path === '/') return <LandingPage user={auth?.user || null} onLogout={logout} navigate={navigate} />
-  if (path === vehicleListRoute) return <VehicleMarketplace user={auth?.user || null} accessToken={auth?.access} navigate={navigate} />
+  if (path === vehicleListRoute) return <VehicleMarketplace user={auth?.user || null} accessToken={auth?.access} onLogout={logout} navigate={navigate} />
   const vehicleDetailMatch = path.match(/^\/vehicles\/(\d+)$/)
-  if (vehicleDetailMatch) return <VehicleMarketplace vehicleId={vehicleDetailMatch[1]} user={auth?.user || null} accessToken={auth?.access} navigate={navigate} />
+  if (vehicleDetailMatch) return <VehicleMarketplace vehicleId={vehicleDetailMatch[1]} user={auth?.user || null} accessToken={auth?.access} onLogout={logout} navigate={navigate} />
   if ([shopRoute, adminShopRoute].includes(path) && sessionChecking) return <AuthLayout><p className="session-loading" role="status">Checking your session…</p></AuthLayout>
   if ([shopRoute, adminShopRoute].includes(path) && !auth) return <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />
-  if (auth?.user && path === shopRoute) return <ShopPortal user={auth.user} accessToken={auth.access} onHome={(event) => navigate(event, '/')} navigate={navigate} />
+  if (auth?.user && path === shopRoute) return <ShopPortal key="shop-dashboard" user={auth.user} accessToken={auth.access} onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onHome={(event) => navigate(event, '/')} onLogout={logout} navigate={navigate} />
   if (auth?.user && path === adminShopRoute) return auth.user.is_staff
-    ? <ShopPortal user={auth.user} accessToken={auth.access} isAdmin onHome={(event) => navigate(event, '/')} navigate={navigate} />
+    ? <ShopPortal user={auth.user} accessToken={auth.access} isAdmin onHome={(event) => navigate(event, '/')} onLogout={logout} navigate={navigate} />
     : <LandingPage user={auth.user} onLogout={logout} navigate={navigate} />
   if (path === accountRoute && sessionChecking) return <AuthLayout><p className="session-loading" role="status">Checking your session…</p></AuthLayout>
-  if (auth?.user && path === accountRoute) return <AccountPage user={auth.user} accessToken={auth.access} onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onLogout={logout} navigate={navigate} />
+  if (auth?.user && path === accountRoute) return auth.user.role === 'SHOP_OWNER'
+    ? <ShopPortal key="shop-owner-profile" user={auth.user} accessToken={auth.access} profileMode onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onHome={(event) => navigate(event, '/')} onLogout={logout} navigate={navigate} />
+    : <AccountPage user={auth.user} accessToken={auth.access} onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onLogout={logout} navigate={navigate} />
   if (auth?.user) return <LandingPage user={auth.user} onLogout={logout} navigate={navigate} />
   if (auth) return <AuthLayout><p className="session-loading" role="status">Loading your account…</p></AuthLayout>
   if (path === accountRoute) return <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />

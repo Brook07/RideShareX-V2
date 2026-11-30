@@ -130,19 +130,19 @@ const reveal = {
   visible: { opacity: 1, y: 0 },
 }
 
-function Brand({ inverse = false }) {
+function Brand({ inverse = false, navigate }) {
   return (
-    <a className={`landing-brand${inverse ? ' landing-brand-inverse' : ''}`} href="/" aria-label="RideShareX home">
+    <a className={`landing-brand${inverse ? ' landing-brand-inverse' : ''}`} href="/" aria-label="RideShareX home" onClick={(event) => navigate?.(event, '/')}>
       <span className="landing-brand-mark"><CarFront aria-hidden="true" /></span>
       <span>RideShare<span className="landing-brand-accent">X</span></span>
     </a>
   )
 }
 
-function LandingNavigation({ user, onLogout, navigate }) {
+export function LandingNavigation({ user, onLogout, navigate }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
-  const [activeHref, setActiveHref] = useState(window.location.hash || '#home')
+  const [activeHref, setActiveHref] = useState(window.location.pathname === '/' ? window.location.hash || '#home' : window.location.pathname.startsWith('/vehicles') ? '/vehicles' : '')
   const closeMenu = () => setMenuOpen(false)
   const closeProfile = () => setProfileOpen(false)
   const initials = (user?.name || user?.email || '?')
@@ -160,7 +160,7 @@ function LandingNavigation({ user, onLogout, navigate }) {
 
   return (
     <header className="landing-header">
-      <Brand inverse />
+      <Brand inverse navigate={navigate} />
       <button
         className="landing-menu-toggle"
         type="button"
@@ -174,7 +174,7 @@ function LandingNavigation({ user, onLogout, navigate }) {
       <nav id="landing-navigation" className={`landing-navigation${menuOpen ? ' landing-navigation-open' : ''}`} aria-label="Main navigation">
         <div className="landing-nav-links">
           {navigation.map((item) => (
-            <a key={item.href} className={activeHref === item.href ? 'landing-nav-link-active' : ''} href={item.href} aria-current={activeHref === item.href ? 'page' : undefined} onClick={(event) => { setActiveHref(item.href); closeMenu(); if (item.href.startsWith('/')) navigate(event, item.href) }}>
+            <a key={item.href} className={activeHref === item.href ? 'landing-nav-link-active' : ''} href={item.href.startsWith('#') && window.location.pathname !== '/' ? '/' : item.href} aria-current={activeHref === item.href ? 'page' : undefined} onClick={(event) => { setActiveHref(item.href); closeMenu(); if (item.href.startsWith('/') || window.location.pathname !== '/') navigate(event, item.href.startsWith('#') ? '/' : item.href) }}>
               <item.icon aria-hidden="true" />{item.label}
             </a>
           ))}
