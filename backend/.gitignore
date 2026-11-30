@@ -1,3 +1,4 @@
 db-credentials.txt
 .env
 .env.local
+media/

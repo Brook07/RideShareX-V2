@@ -8,6 +8,8 @@ import {
   CarFront,
   ChevronDown,
   Fuel,
+  House,
+  Compass,
   LogOut,
   Mail,
   MapPin,
@@ -26,12 +28,8 @@ import './LandingPage.css'
 const currentYear = new Date().getFullYear()
 
 const navigation = [
-  { label: 'Home', href: '#home' },
-  { label: 'Explore Rides', href: '#fleet' },
-  { label: 'Browse Vehicles', href: '/vehicles' },
-  { label: 'How It Works', href: '#how-it-works' },
-  { label: 'About Us', href: '#why-ridesharex' },
-  { label: 'Contact', href: '#contact' },
+  { label: 'Home', href: '#home', icon: House },
+  { label: 'Browse Vehicles', href: '/vehicles', icon: CarFront },
 ]
 
 const vehicles = [
@@ -144,6 +142,7 @@ function Brand({ inverse = false }) {
 function LandingNavigation({ user, onLogout, navigate }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [activeHref, setActiveHref] = useState(window.location.hash || '#home')
   const closeMenu = () => setMenuOpen(false)
   const closeProfile = () => setProfileOpen(false)
   const initials = (user?.name || user?.email || '?')
@@ -175,7 +174,9 @@ function LandingNavigation({ user, onLogout, navigate }) {
       <nav id="landing-navigation" className={`landing-navigation${menuOpen ? ' landing-navigation-open' : ''}`} aria-label="Main navigation">
         <div className="landing-nav-links">
           {navigation.map((item) => (
-            <a key={item.href} href={item.href} onClick={(event) => { closeMenu(); if (item.href.startsWith('/')) navigate(event, item.href) }}>{item.label}</a>
+            <a key={item.href} className={activeHref === item.href ? 'landing-nav-link-active' : ''} href={item.href} aria-current={activeHref === item.href ? 'page' : undefined} onClick={(event) => { setActiveHref(item.href); closeMenu(); if (item.href.startsWith('/')) navigate(event, item.href) }}>
+              <item.icon aria-hidden="true" />{item.label}
+            </a>
           ))}
         </div>
         <div className="landing-nav-actions">

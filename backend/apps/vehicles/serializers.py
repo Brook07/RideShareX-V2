@@ -1,5 +1,9 @@
 import json
+from decimal import Decimal
+from uuid import uuid4
 
+from PIL import Image as PILImage, UnidentifiedImageError
+from django.db import transaction
 from rest_framework import serializers
 
 from apps.accounts.models import RentalShop
@@ -8,7 +12,8 @@ from apps.accounts.permissions import is_platform_admin
 from .models import Vehicle, VehicleImage
 
 MAX_IMAGES_PER_VEHICLE = 8
-MAX_IMAGE_SIZE = 10 * 1024 * 1024
+MAX_IMAGE_SIZE = 5 * 1024 * 1024
+ALLOWED_IMAGE_FORMATS = {'JPEG': 'jpg', 'PNG': 'png', 'WEBP': 'webp'}
 
 
 class SpecificationsField(serializers.JSONField):
@@ -38,6 +43,8 @@ class ShopSummarySerializer(serializers.ModelSerializer):
 class VehicleSerializer(serializers.ModelSerializer):
     shop = ShopSummarySerializer(read_only=True)
     shop_id = serializers.IntegerField(write_only=True, required=False, min_value=1)
+    daily_price = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'), required=False)
+    rental_price = serializers.DecimalField(source='daily_price', max_digits=10, decimal_places=2, min_value=Decimal('0.01'), required=False)
     images = VehicleImageSerializer(many=True, read_only=True)
     uploaded_images = serializers.ListField(
         child=serializers.ImageField(),
@@ -51,8 +58,10 @@ class VehicleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Vehicle
         fields = (
-            'id', 'name', 'brand', 'category', 'daily_price', 'description',
-            'specifications', 'is_active', 'shop', 'shop_id', 'images',
+            'id', 'name', 'brand', 'model', 'registration_number', 'category',
+            'daily_price', 'rental_price', 'pricing_unit', 'fuel_type', 'transmission',
+            'seating_capacity', 'description', 'specifications', 'is_active',
+            'is_available', 'shop', 'shop_id', 'images',
             'uploaded_images', 'clear_images', 'created_at', 'updated_at',
         )
         read_only_fields = ('id', 'shop', 'images', 'created_at', 'updated_at')
@@ -77,11 +86,25 @@ class VehicleSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(f'Upload no more than {MAX_IMAGES_PER_VEHICLE} images at a time.')
         for image in files:
             if image.size > MAX_IMAGE_SIZE:
-                raise serializers.ValidationError('Each image must be 10 MB or smaller.')
+                raise serializers.ValidationError('Each image must be 5 MB or smaller.')
+            try:
+                image.seek(0)
+                with PILImage.open(image) as decoded:
+                    image_format = decoded.format
+                    decoded.verify()
+            except (UnidentifiedImageError, OSError, ValueError, PILImage.DecompressionBombError):
+                raise serializers.ValidationError('Upload a valid JPEG, PNG, or WebP image.') from None
+            finally:
+                image.seek(0)
+            if image_format not in ALLOWED_IMAGE_FORMATS:
+                raise serializers.ValidationError('Upload a valid JPEG, PNG, or WebP image.')
+            image.name = f'{uuid4().hex}.{ALLOWED_IMAGE_FORMATS[image_format]}'
         return files
 
     def validate(self, attrs):
         request = self.context.get('request')
+        if not self.instance and 'daily_price' not in attrs:
+            raise serializers.ValidationError({'rental_price': 'Enter a rental price.'})
         if 'shop_id' in attrs and request and not is_platform_admin(request.user):
             raise serializers.ValidationError({'shop_id': 'Vehicles are always assigned to your approved shop.'})
         if self.instance and 'shop_id' in attrs:
@@ -92,25 +115,48 @@ class VehicleSerializer(serializers.ModelSerializer):
         uploaded_images = validated_data.pop('uploaded_images', [])
         validated_data.pop('clear_images', None)
         validated_data.pop('shop_id', None)
-        vehicle = Vehicle.objects.create(**validated_data)
-        self._save_images(vehicle, uploaded_images)
+        saved_images = []
+        try:
+            with transaction.atomic():
+                vehicle = Vehicle.objects.create(**validated_data)
+                saved_images = self._save_images(vehicle, uploaded_images)
+        except Exception:
+            for vehicle_image in saved_images:
+                vehicle_image.image.delete(save=False)
+            raise
         return vehicle
 
     def update(self, instance, validated_data):
         uploaded_images = validated_data.pop('uploaded_images', None)
         clear_images = validated_data.pop('clear_images', False)
         validated_data.pop('shop_id', None)
-        vehicle = super().update(instance, validated_data)
-        if uploaded_images is not None or clear_images:
-            for image in vehicle.images.all():
-                image.image.delete(save=False)
-            vehicle.images.all().delete()
-            self._save_images(vehicle, uploaded_images or [])
+        replace_images = uploaded_images is not None or clear_images
+        new_images = []
+        try:
+            with transaction.atomic():
+                old_images = list(instance.images.all()) if replace_images else []
+                vehicle = super().update(instance, validated_data)
+                if uploaded_images:
+                    new_images = self._save_images(vehicle, uploaded_images)
+                if replace_images:
+                    for old_image in old_images:
+                        old_image.delete()
+        except Exception:
+            for vehicle_image in new_images:
+                vehicle_image.image.delete(save=False)
+            raise
         return vehicle
 
     @staticmethod
     def _save_images(vehicle, images):
-        VehicleImage.objects.bulk_create([
-            VehicleImage(vehicle=vehicle, image=image, position=index)
-            for index, image in enumerate(images)
-        ])
+        saved_images = []
+        try:
+            for index, image in enumerate(images):
+                vehicle_image = VehicleImage(vehicle=vehicle, image=image, position=index)
+                saved_images.append(vehicle_image)
+                vehicle_image.save()
+        except Exception:
+            for vehicle_image in saved_images:
+                vehicle_image.image.delete(save=False)
+            raise
+        return saved_images

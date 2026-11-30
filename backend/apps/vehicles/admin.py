@@ -10,9 +10,9 @@ class VehicleImageInline(admin.TabularInline):
 
 @admin.register(Vehicle)
 class VehicleAdmin(admin.ModelAdmin):
-    list_display = ('name', 'brand', 'category', 'shop', 'daily_price', 'is_active', 'created_at')
-    list_filter = ('category', 'is_active', 'shop__approval_status')
-    search_fields = ('name', 'brand', 'shop__shop_name')
+    list_display = ('name', 'brand', 'model', 'category', 'shop', 'daily_price', 'pricing_unit', 'is_available', 'is_active', 'created_at')
+    list_filter = ('category', 'fuel_type', 'transmission', 'is_available', 'is_active', 'shop__approval_status')
+    search_fields = ('name', 'brand', 'model', 'registration_number', 'shop__shop_name')
     readonly_fields = ('created_at', 'updated_at')
     inlines = (VehicleImageInline,)
 

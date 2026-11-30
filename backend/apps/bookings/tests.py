@@ -1,3 +1,146 @@
-from django.test import TestCase
+from datetime import timedelta
 
-# Create your tests here.
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APIClient
+
+from apps.accounts.models import RentalShop
+from apps.vehicles.models import Vehicle
+
+from .models import Booking
+
+User = get_user_model()
+
+
+class BookingApiTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username='owner@example.com', email='owner@example.com', password='StrongPass123!', role='SHOP_OWNER'
+        )
+        self.other_owner = User.objects.create_user(
+            username='other@example.com', email='other@example.com', password='StrongPass123!', role='SHOP_OWNER'
+        )
+        self.customer = User.objects.create_user(
+            username='customer@example.com', email='customer@example.com', password='StrongPass123!', role='CUSTOMER'
+        )
+        self.shop = self.make_shop(self.owner, 'Owner Rentals')
+        self.other_shop = self.make_shop(self.other_owner, 'Other Rentals')
+        self.vehicle = Vehicle.objects.create(
+            shop=self.shop,
+            name='City Car',
+            brand='Honda',
+            category='car',
+            daily_price='50.00',
+            description='A comfortable rental car.',
+        )
+        self.other_vehicle = Vehicle.objects.create(
+            shop=self.other_shop,
+            name='Other Car',
+            brand='Toyota',
+            category='car',
+            daily_price='45.00',
+            description='A second rental car.',
+        )
+        self.client = APIClient()
+        self.starts_at = timezone.now() + timedelta(days=2)
+        self.ends_at = self.starts_at + timedelta(days=2)
+
+    def make_shop(self, owner, name):
+        return RentalShop.objects.create(
+            owner=owner,
+            shop_name=name,
+            contact_number='+977 9800000000',
+            address='Kathmandu, Nepal',
+            business_registration_number=f'REG-{owner.pk}',
+            approval_status=RentalShop.ApprovalStatus.APPROVED,
+        )
+
+    def request_data(self, vehicle=None, **overrides):
+        return {
+            'vehicle_id': vehicle or self.vehicle.pk,
+            'starts_at': self.starts_at.isoformat(),
+            'ends_at': self.ends_at.isoformat(),
+            **overrides,
+        }
+
+    def authenticate(self, user):
+        self.client.force_authenticate(user=user)
+
+    def test_customer_can_create_and_cancel_booking_request(self):
+        self.authenticate(self.customer)
+        response = self.client.post('/api/bookings/', self.request_data(), format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
+        booking = Booking.objects.get(pk=response.data['id'])
+        self.assertEqual(booking.status, Booking.Status.PENDING)
+        self.assertAlmostEqual((booking.expires_at - booking.created_at).total_seconds(), 300, delta=2)
+        self.assertEqual(str(booking.quoted_price), '100.00')
+        self.assertTrue(response.data['can_cancel'])
+
+        response = self.client.post(f'/api/bookings/{booking.pk}/cancel/', {}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.Status.CANCELLED)
+        self.assertEqual(self.client.get('/api/bookings/mine/').data[0]['status'], Booking.Status.CANCELLED)
+
+    def test_overlapping_requests_conflict_and_owner_can_accept(self):
+        self.authenticate(self.customer)
+        created = self.client.post('/api/bookings/', self.request_data(), format='json')
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED)
+        conflict = self.client.post('/api/bookings/', self.request_data(), format='json')
+        self.assertEqual(conflict.status_code, status.HTTP_409_CONFLICT)
+
+        self.authenticate(self.owner)
+        listed = self.client.get('/api/bookings/owner/')
+        self.assertEqual(listed.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(listed.data), 1)
+        accepted = self.client.post(f"/api/bookings/{created.data['id']}/accept/", {}, format='json')
+        self.assertEqual(accepted.status_code, status.HTTP_200_OK, accepted.data)
+        self.assertEqual(accepted.data['status'], Booking.Status.CONFIRMED)
+
+    def test_owner_cannot_manage_another_shops_booking_and_customer_cannot_accept(self):
+        self.authenticate(self.customer)
+        created = self.client.post('/api/bookings/', self.request_data(), format='json')
+        self.authenticate(self.other_owner)
+        response = self.client.post(f"/api/bookings/{created.data['id']}/accept/", {}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self.client.get('/api/bookings/owner/').status_code, status.HTTP_200_OK)
+        self.assertEqual(self.client.get('/api/bookings/owner/').data, [])
+
+        self.authenticate(self.customer)
+        response = self.client.post(f"/api/bookings/{created.data['id']}/accept/", {}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_expired_pending_request_is_not_kept_as_pending(self):
+        self.authenticate(self.customer)
+        created = self.client.post('/api/bookings/', self.request_data(), format='json')
+        booking = Booking.objects.get(pk=created.data['id'])
+        booking.expires_at = timezone.now() - timedelta(seconds=1)
+        booking.save(update_fields=['expires_at'])
+
+        self.client.get('/api/bookings/mine/')
+
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.Status.EXPIRED)
+
+    def test_unavailable_vehicle_cannot_be_booked(self):
+        self.vehicle.is_available = False
+        self.vehicle.save(update_fields=['is_available'])
+        self.authenticate(self.customer)
+
+        response = self.client.post('/api/bookings/', self.request_data(), format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_vehicle_delete_is_protected_after_a_booking_exists(self):
+        self.authenticate(self.customer)
+        response = self.client.post('/api/bookings/', self.request_data(), format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+        self.authenticate(self.owner)
+        response = self.client.delete(f'/api/vehicles/{self.vehicle.pk}/')
+
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertTrue(Vehicle.objects.filter(pk=self.vehicle.pk).exists())

@@ -1,9 +1,11 @@
 from io import BytesIO
+import os
 from tempfile import TemporaryDirectory
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from unittest.mock import patch
 from rest_framework import status
 from rest_framework.test import APIClient
 from PIL import Image
@@ -52,8 +54,14 @@ class VehicleApiTests(TestCase):
         return {
             'name': 'Civic',
             'brand': 'Honda',
+            'model': 'Civic EX',
+            'registration_number': 'BA-1-PA-1234',
             'category': 'car',
             'daily_price': '45.00',
+            'pricing_unit': 'day',
+            'fuel_type': 'petrol',
+            'transmission': 'automatic',
+            'seating_capacity': 5,
             'description': 'A comfortable city car.',
             'specifications': {'seats': 5, 'transmission': 'automatic'},
             **overrides,
@@ -61,6 +69,12 @@ class VehicleApiTests(TestCase):
 
     def authenticate(self, user):
         self.client.force_authenticate(user=user)
+
+    @staticmethod
+    def image_upload(name='ride.png', color='teal'):
+        image_buffer = BytesIO()
+        Image.new('RGB', (2, 2), color).save(image_buffer, format='PNG')
+        return SimpleUploadedFile(name, image_buffer.getvalue(), content_type='image/png')
 
     def test_public_list_only_contains_active_vehicles_from_approved_shops(self):
         public_vehicle = Vehicle.objects.create(shop=self.shop, **self.vehicle_data())
@@ -75,13 +89,19 @@ class VehicleApiTests(TestCase):
 
     def test_approved_owner_can_create_view_update_and_delete_own_vehicle(self):
         self.authenticate(self.owner)
-        response = self.client.post('/api/vehicles/', self.vehicle_data(), format='json')
+        payload = self.vehicle_data()
+        payload['rental_price'] = payload.pop('daily_price')
+        response = self.client.post('/api/vehicles/', payload, format='json')
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         vehicle_id = response.data['id']
         vehicle = Vehicle.objects.get(pk=vehicle_id)
         self.assertEqual(vehicle.shop, self.shop)
         self.assertEqual(vehicle.specifications['seats'], 5)
+        self.assertEqual(vehicle.model, 'Civic EX')
+        self.assertEqual(response.data['rental_price'], '45.00')
+        self.assertEqual(response.data['pricing_unit'], 'day')
+        self.assertTrue(vehicle.is_available)
         self.assertEqual(self.client.get('/api/vehicles/mine/').status_code, status.HTTP_200_OK)
 
         response = self.client.patch(
@@ -146,11 +166,79 @@ class VehicleApiTests(TestCase):
         invalid = self.client.post('/api/vehicles/', self.vehicle_data(daily_price='0'), format='json')
         self.assertEqual(invalid.status_code, status.HTTP_400_BAD_REQUEST)
 
-        image_buffer = BytesIO()
-        Image.new('RGB', (2, 2), 'teal').save(image_buffer, format='PNG')
         response = self.client.post('/api/vehicles/', {
             **self.vehicle_data(specifications='{"seats": 2}'),
-            'uploaded_images': [SimpleUploadedFile('ride.png', image_buffer.getvalue(), content_type='image/png')],
+            'uploaded_images': [self.image_upload()],
         }, format='multipart')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED, response.data)
         self.assertEqual(len(response.data['images']), 1)
+        vehicle_image = Vehicle.objects.get(pk=response.data['id']).images.get()
+        self.assertTrue(vehicle_image.image.name.startswith('vehicles/'))
+        self.assertTrue(vehicle_image.image.storage.exists(vehicle_image.image.name))
+        self.assertTrue(response.data['images'][0]['image'].startswith('http://testserver/media/vehicles/'))
+
+    def test_replacing_an_image_preserves_old_file_until_update_succeeds(self):
+        self.authenticate(self.owner)
+        vehicle = Vehicle.objects.create(shop=self.shop, **self.vehicle_data())
+        original = vehicle.images.create(image=self.image_upload('original.png'))
+        original_path = original.image.path
+
+        unchanged = self.client.patch(f'/api/vehicles/{vehicle.pk}/', {'name': 'Civic update'}, format='json')
+        self.assertEqual(unchanged.status_code, status.HTTP_200_OK)
+        self.assertTrue(os.path.exists(original_path))
+
+        invalid_image = SimpleUploadedFile('bad.png', b'not an image', content_type='image/png')
+        failed_replacement = self.client.patch(
+            f'/api/vehicles/{vehicle.pk}/', {'uploaded_images': [invalid_image]}, format='multipart'
+        )
+        self.assertEqual(failed_replacement.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertTrue(os.path.exists(original_path))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.patch(
+                f'/api/vehicles/{vehicle.pk}/',
+                {'uploaded_images': [self.image_upload('replacement.png', 'purple')]},
+                format='multipart',
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        replacement = vehicle.images.get()
+        self.assertNotEqual(replacement.image.path, original_path)
+        self.assertTrue(replacement.image.storage.exists(replacement.image.name))
+        self.assertFalse(os.path.exists(original_path))
+
+    def test_deleting_a_vehicle_removes_local_image_file(self):
+        self.authenticate(self.owner)
+        vehicle = Vehicle.objects.create(shop=self.shop, **self.vehicle_data())
+        vehicle_image = vehicle.images.create(image=self.image_upload())
+        image_path = vehicle_image.image.path
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.delete(f'/api/vehicles/{vehicle.pk}/')
+
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+        self.assertFalse(os.path.exists(image_path))
+
+    def test_image_upload_rejects_unsupported_and_oversized_files(self):
+        self.authenticate(self.owner)
+        invalid_image = SimpleUploadedFile('fake.jpg', b'not an image', content_type='image/jpeg')
+        response = self.client.post('/api/vehicles/', {
+            **self.vehicle_data(specifications='{}'), 'uploaded_images': [invalid_image],
+        }, format='multipart')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+        with patch('apps.vehicles.serializers.MAX_IMAGE_SIZE', 1):
+            response = self.client.post('/api/vehicles/', {
+                **self.vehicle_data(specifications='{}'), 'uploaded_images': [self.image_upload()],
+            }, format='multipart')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('5 MB or smaller', str(response.data))
+
+    def test_marketplace_can_filter_availability_and_price(self):
+        available = Vehicle.objects.create(shop=self.shop, **self.vehicle_data(daily_price='40.00'))
+        Vehicle.objects.create(shop=self.shop, is_available=False, **self.vehicle_data(name='Unavailable', daily_price='50.00'))
+
+        response = self.client.get('/api/vehicles/?is_available=true&daily_price__lte=45')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in response.data], [available.pk])

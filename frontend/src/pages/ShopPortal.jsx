@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
+import { ArrowLeft, ArrowUpRight, CalendarClock, CarFront, Plus } from 'lucide-react'
 import './ShopPortal.css'
 import VehicleManager from './VehicleManager.jsx'
+import OwnerBookingManager from './OwnerBookingManager.jsx'
 
 const emptyShop = { shop_name: '', contact_number: '', address: '', business_registration_number: '', business_registration_details: '' }
 
@@ -42,7 +44,7 @@ function ShopFields({ form, onChange }) {
   </div>
 }
 
-export default function ShopPortal({ user, accessToken, isAdmin = false, onHome }) {
+export default function ShopPortal({ user, accessToken, isAdmin = false, onHome, navigate }) {
   const [shop, setShop] = useState(null)
   const [applications, setApplications] = useState([])
   const [form, setForm] = useState(emptyShop)
@@ -51,6 +53,7 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, onHome 
   const [isEditing, setIsEditing] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [dashboardView, setDashboardView] = useState('overview')
 
   const loadShop = useCallback(async () => {
     try {
@@ -153,12 +156,22 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, onHome 
         <h1>{approved ? `Welcome, ${shop.shop_name}` : shop ? 'Your shop application' : 'Register your rental shop'}</h1>
         <p className="shop-lead">{approved ? 'Your shop is approved. You can manage your business profile here.' : 'Submit your business details for review. Vehicle listing access is enabled after approval.'}</p>
         {shop && <div className={`shop-status-banner status-${shop.approval_status}`}><span className="shop-status">{shop.approval_status}</span><span>{shop.approval_status === 'pending' ? 'Your application is waiting for review. This dashboard refreshes automatically after approval.' : shop.approval_status === 'rejected' ? 'Your application was declined. Update your details and submit it again.' : `Approved${shop.reviewed_at ? ` on ${new Date(shop.reviewed_at).toLocaleDateString()}` : ''}.`}</span></div>}
-        {approved && <><section className="shop-dashboard-note"><div><h2>Shop dashboard</h2><p>Manage your active listings and the shop information customers see.</p></div><button type="button" onClick={() => setIsEditing(true)}>Edit shop profile</button></section><VehicleManager accessToken={accessToken} /></>}
+        {approved && !isEditing && dashboardView === 'overview' && <>
+          <section className="shop-dashboard-note"><div><h2>Shop dashboard</h2><p>Choose a workspace to manage your fleet and rentals.</p></div><button type="button" onClick={() => setIsEditing(true)}>Edit shop profile</button></section>
+          <div className="shop-dashboard-cards" aria-label="Shop dashboard tools">
+            <button className="shop-dashboard-card shop-dashboard-card-add" type="button" onClick={() => setDashboardView('add')}><span className="shop-dashboard-card-icon"><Plus aria-hidden="true" /></span><span className="shop-dashboard-card-copy"><strong>Add Vehicle</strong><small>Create a listing with pricing, specifications, and photos.</small></span><ArrowUpRight className="shop-dashboard-card-arrow" aria-hidden="true" /></button>
+            <button className="shop-dashboard-card shop-dashboard-card-manage" type="button" onClick={() => setDashboardView('manage')}><span className="shop-dashboard-card-icon"><CarFront aria-hidden="true" /></span><span className="shop-dashboard-card-copy"><strong>Manage Vehicles</strong><small>Update availability, photos, and details across your fleet.</small></span><ArrowUpRight className="shop-dashboard-card-arrow" aria-hidden="true" /></button>
+            <button className="shop-dashboard-card shop-dashboard-card-bookings" type="button" onClick={() => setDashboardView('bookings')}><span className="shop-dashboard-card-icon"><CalendarClock aria-hidden="true" /></span><span className="shop-dashboard-card-copy"><strong>Track Vehicles &amp; Bookings</strong><small>Review requests, active rentals, upcoming trips, and history.</small></span><ArrowUpRight className="shop-dashboard-card-arrow" aria-hidden="true" /></button>
+          </div>
+        </>}
+        {approved && !isEditing && dashboardView === 'add' && <VehicleManager key="add" accessToken={accessToken} navigate={navigate} initialMode="add" onBack={() => setDashboardView('overview')} />}
+        {approved && !isEditing && dashboardView === 'manage' && <VehicleManager key="manage" accessToken={accessToken} navigate={navigate} initialMode="manage" onBack={() => setDashboardView('overview')} />}
+        {approved && !isEditing && dashboardView === 'bookings' && <OwnerBookingManager accessToken={accessToken} onBack={() => setDashboardView('overview')} />}
         {canEdit && <form className="shop-form" onSubmit={saveShop}><ShopFields form={form} onChange={onChange} /><div className="shop-form-actions"><button className="shop-submit" type="submit" disabled={saving}>{saving ? 'Saving…' : shop?.approval_status === 'rejected' ? 'Resubmit application' : shop ? 'Save application details' : 'Submit for approval'}</button>{approved && <button className="shop-edit-cancel" type="button" onClick={() => { setForm({ shop_name: shop.shop_name, contact_number: shop.contact_number, address: shop.address, business_registration_number: shop.business_registration_number, business_registration_details: shop.business_registration_details || '' }); setIsEditing(false) }}>Cancel</button>}</div></form>}
         {shop?.review_notes && <p className="shop-review-details"><strong>Administrator notes:</strong> {shop.review_notes}</p>}
       </>}
       {error && <p className="shop-error" role="alert">{error}</p>}{notice && <p className="shop-notice" role="status">{notice}</p>}
-      <button className="shop-back-button" type="button" onClick={onHome}>Return to RideShareX</button>
+      <button className="shop-back-button" type="button" onClick={onHome}><ArrowLeft aria-hidden="true" /> Return to RideShareX</button>
       {!isAdmin && <p className="shop-account-caption">Signed in as {user.name || user.email}</p>}
     </section>
   </main>

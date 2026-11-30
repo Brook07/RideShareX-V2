@@ -1,0 +1,80 @@
+from rest_framework import serializers
+from django.utils import timezone
+
+from apps.accounts.models import RentalShop
+from apps.accounts.permissions import is_platform_admin
+from apps.vehicles.models import Vehicle
+
+from .models import Booking
+
+
+class BookingVehicleSerializer(serializers.ModelSerializer):
+    image = serializers.SerializerMethodField()
+    shop_name = serializers.CharField(source='shop.shop_name', read_only=True)
+
+    class Meta:
+        model = Vehicle
+        fields = ('id', 'name', 'brand', 'model', 'category', 'image', 'shop_name')
+
+    def get_image(self, vehicle):
+        image = vehicle.images.first()
+        if not image:
+            return None
+        request = self.context.get('request')
+        url = image.image.url
+        return request.build_absolute_uri(url) if request else url
+
+
+class BookingSerializer(serializers.ModelSerializer):
+    vehicle = BookingVehicleSerializer(read_only=True)
+    customer_name = serializers.SerializerMethodField()
+    customer_email = serializers.EmailField(source='customer.email', read_only=True)
+    can_cancel = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Booking
+        fields = (
+            'id', 'vehicle', 'customer_name', 'customer_email', 'starts_at', 'ends_at',
+            'status', 'expires_at', 'quoted_price', 'customer_note',
+            'owner_response_note', 'responded_at', 'cancelled_at', 'created_at', 'can_cancel',
+        )
+        read_only_fields = fields
+
+    def get_customer_name(self, booking):
+        return booking.customer.get_full_name().strip() or booking.customer.email
+
+    def get_can_cancel(self, booking):
+        return (
+            booking.status in (Booking.Status.PENDING, Booking.Status.CONFIRMED)
+            and booking.starts_at > timezone.now()
+        )
+
+
+class BookingCreateSerializer(serializers.Serializer):
+    vehicle_id = serializers.IntegerField(min_value=1)
+    starts_at = serializers.DateTimeField()
+    ends_at = serializers.DateTimeField()
+    customer_note = serializers.CharField(required=False, allow_blank=True, max_length=500)
+
+    def validate_vehicle_id(self, value):
+        request = self.context['request']
+        try:
+            vehicle = Vehicle.objects.select_related('shop').get(pk=value)
+        except Vehicle.DoesNotExist:
+            raise serializers.ValidationError('This vehicle is not available.') from None
+        if not vehicle.is_active or not vehicle.is_available or vehicle.shop.approval_status != RentalShop.ApprovalStatus.APPROVED:
+            raise serializers.ValidationError('This vehicle is not available for booking.')
+        if not is_platform_admin(request.user) and request.user.role != 'CUSTOMER':
+            raise serializers.ValidationError('Only customer accounts can request a booking.')
+        self.context['vehicle'] = vehicle
+        return value
+
+    def validate(self, attrs):
+        starts_at = attrs['starts_at']
+        ends_at = attrs['ends_at']
+        if starts_at <= timezone.now():
+            raise serializers.ValidationError({'starts_at': 'Choose a future start time.'})
+        if ends_at <= starts_at:
+            raise serializers.ValidationError({'ends_at': 'The end time must be after the start time.'})
+        return attrs
+

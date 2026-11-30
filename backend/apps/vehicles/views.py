@@ -1,4 +1,5 @@
-from rest_framework import serializers, viewsets
+from django.db.models.deletion import ProtectedError
+from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -14,7 +15,12 @@ from .serializers import VehicleSerializer
 class VehicleViewSet(viewsets.ModelViewSet):
     serializer_class = VehicleSerializer
     permission_classes = [VehicleAccessPermission]
-    filterset_fields = ('category', 'brand')
+    filterset_fields = {
+        'category': ('exact',),
+        'brand': ('exact',),
+        'is_available': ('exact',),
+        'daily_price': ('gte', 'lte'),
+    }
     search_fields = ('name', 'brand', 'description', 'shop__shop_name')
     ordering_fields = ('daily_price', 'created_at', 'name')
     ordering = ('-created_at',)
@@ -57,6 +63,17 @@ class VehicleViewSet(viewsets.ModelViewSet):
                 approval_status=RentalShop.ApprovalStatus.APPROVED,
             )
         serializer.save(shop=shop)
+
+    def destroy(self, request, *args, **kwargs):
+        vehicle = self.get_object()
+        try:
+            self.perform_destroy(vehicle)
+        except ProtectedError:
+            return Response(
+                {'detail': 'This vehicle has booking history and cannot be deleted.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(
         detail=False,
