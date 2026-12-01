@@ -6,6 +6,7 @@ class Booking(models.Model):
     class Status(models.TextChoices):
         PENDING = 'pending', 'Pending'
         CONFIRMED = 'confirmed', 'Confirmed'
+        ONGOING = 'ongoing', 'Ongoing'
         REJECTED = 'rejected', 'Rejected'
         CANCELLED = 'cancelled', 'Cancelled'
         EXPIRED = 'expired', 'Expired'
@@ -42,3 +43,24 @@ class Booking(models.Model):
 
     def __str__(self):
         return f'{self.vehicle} booking #{self.pk} ({self.status})'
+
+
+class BookingNotification(models.Model):
+    class Event(models.TextChoices):
+        REQUESTED = 'requested', 'Booking requested'
+        CONFIRMED = 'confirmed', 'Booking confirmed'
+        REJECTED = 'rejected', 'Booking rejected'
+        CANCELLED = 'cancelled', 'Booking cancelled'
+        COMPLETED = 'completed', 'Rental completed'
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='booking_notifications')
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name='notifications')
+    event = models.CharField(max_length=16, choices=Event.choices)
+    title = models.CharField(max_length=160)
+    message = models.CharField(max_length=500)
+    is_read = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [models.UniqueConstraint(fields=['user', 'booking', 'event'], name='unique_booking_notification_event')]

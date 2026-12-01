@@ -5,11 +5,12 @@ import {
   ArrowRight,
   ArrowUpRight,
   BadgeCheck,
+  Bell,
+  CalendarDays,
   CarFront,
   ChevronDown,
   Fuel,
   House,
-  Compass,
   LogOut,
   Mail,
   MapPin,
@@ -190,6 +191,7 @@ export function LandingNavigation({ user, onLogout, navigate }) {
                   <ChevronDown aria-hidden="true" />
                 </button>
                 {profileOpen && <div className="landing-profile-menu">
+                  {user.role === 'CUSTOMER' && <><a href="/dashboard" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/dashboard') }}><CarFront aria-hidden="true" /> Customer dashboard</a><a href="/bookings" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/bookings') }}><CalendarDays aria-hidden="true" /> My bookings</a><a href="/notifications" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/notifications') }}><Bell aria-hidden="true" /> Notifications</a></>}
                   <a href="/account" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/account') }}><UserRound aria-hidden="true" /> My profile</a>
                   <button type="button" onClick={() => { closeMenu(); closeProfile(); onLogout() }}><LogOut aria-hidden="true" /> Sign out</button>
                 </div>}

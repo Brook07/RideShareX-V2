@@ -1,0 +1,13 @@
+RideShareX booking update
+
+Hello {{ recipient.get_full_name|default:recipient.email }},
+
+{{ event|title }} for booking #{{ booking.pk }}.
+Vehicle: {{ booking.vehicle.brand }} {{ booking.vehicle.name }}
+Rental shop: {{ booking.vehicle.shop.shop_name }}
+Pickup: {{ booking.starts_at|date:'M j, Y H:i' }}
+Return: {{ booking.ends_at|date:'M j, Y H:i' }}
+Total: NPR {{ booking.quoted_price }}
+Status: {{ booking.get_status_display }}
+
+{% if booking.status == 'pending' %}The shop will respond to your request shortly.{% elif booking.status == 'confirmed' %}Your rental is confirmed. Please contact the shop if you need help.{% elif booking.status == 'rejected' %}You can explore other available vehicles on RideShareX.{% elif booking.status == 'cancelled' %}The vehicle dates are available for other customers again.{% elif booking.status == 'completed' %}Thank you for renting with RideShareX.{% endif %}

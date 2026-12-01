@@ -2,10 +2,9 @@ from rest_framework import serializers
 from django.utils import timezone
 
 from apps.accounts.models import RentalShop
-from apps.accounts.permissions import is_platform_admin
 from apps.vehicles.models import Vehicle
 
-from .models import Booking
+from .models import Booking, BookingNotification
 
 
 class BookingVehicleSerializer(serializers.ModelSerializer):
@@ -14,7 +13,7 @@ class BookingVehicleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Vehicle
-        fields = ('id', 'name', 'brand', 'model', 'category', 'image', 'shop_name')
+        fields = ('id', 'name', 'brand', 'model', 'category', 'image', 'shop_name', 'daily_price', 'pricing_unit')
 
     def get_image(self, vehicle):
         image = vehicle.images.first()
@@ -30,6 +29,8 @@ class BookingSerializer(serializers.ModelSerializer):
     customer_name = serializers.SerializerMethodField()
     customer_email = serializers.EmailField(source='customer.email', read_only=True)
     can_cancel = serializers.SerializerMethodField()
+    duration_units = serializers.SerializerMethodField()
+    shop_name = serializers.CharField(source='vehicle.shop.shop_name', read_only=True)
 
     class Meta:
         model = Booking
@@ -37,6 +38,7 @@ class BookingSerializer(serializers.ModelSerializer):
             'id', 'vehicle', 'customer_name', 'customer_email', 'starts_at', 'ends_at',
             'status', 'expires_at', 'quoted_price', 'customer_note',
             'owner_response_note', 'responded_at', 'cancelled_at', 'created_at', 'can_cancel',
+            'duration_units', 'shop_name',
         )
         read_only_fields = fields
 
@@ -48,6 +50,12 @@ class BookingSerializer(serializers.ModelSerializer):
             booking.status in (Booking.Status.PENDING, Booking.Status.CONFIRMED)
             and booking.starts_at > timezone.now()
         )
+
+    def get_duration_units(self, booking):
+        seconds = (booking.ends_at - booking.starts_at).total_seconds()
+        divisor = {'hour': 3600, 'day': 86400, 'week': 604800}[booking.vehicle.pricing_unit]
+        from decimal import Decimal, ROUND_CEILING
+        return int(max(Decimal(1), (Decimal(str(seconds)) / divisor).to_integral_value(rounding=ROUND_CEILING)))
 
 
 class BookingCreateSerializer(serializers.Serializer):
@@ -64,7 +72,7 @@ class BookingCreateSerializer(serializers.Serializer):
             raise serializers.ValidationError('This vehicle is not available.') from None
         if not vehicle.is_active or not vehicle.is_available or vehicle.shop.approval_status != RentalShop.ApprovalStatus.APPROVED:
             raise serializers.ValidationError('This vehicle is not available for booking.')
-        if not is_platform_admin(request.user) and request.user.role != 'CUSTOMER':
+        if request.user.role != 'CUSTOMER':
             raise serializers.ValidationError('Only customer accounts can request a booking.')
         self.context['vehicle'] = vehicle
         return value
@@ -77,4 +85,12 @@ class BookingCreateSerializer(serializers.Serializer):
         if ends_at <= starts_at:
             raise serializers.ValidationError({'ends_at': 'The end time must be after the start time.'})
         return attrs
+
+
+class BookingNotificationSerializer(serializers.ModelSerializer):
+    booking_id = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = BookingNotification
+        fields = ('id', 'booking_id', 'event', 'title', 'message', 'is_read', 'created_at')
 

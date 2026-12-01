@@ -9,16 +9,18 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from apps.accounts.models import RentalShop
 from apps.accounts.permissions import IsApprovedShopOwner, is_platform_admin
 from apps.vehicles.models import Vehicle
 
-from .models import Booking
-from .serializers import BookingCreateSerializer, BookingSerializer
+from .models import Booking, BookingNotification
+from .notifications import notify_booking
+from .serializers import BookingCreateSerializer, BookingNotificationSerializer, BookingSerializer
 
 BOOKING_REQUEST_TTL = timedelta(minutes=5)
-BLOCKING_STATUSES = (Booking.Status.PENDING, Booking.Status.CONFIRMED)
+BLOCKING_STATUSES = (Booking.Status.PENDING, Booking.Status.CONFIRMED, Booking.Status.ONGOING)
 
 
 class BookingConflict(APIException):
@@ -31,11 +33,19 @@ def refresh_booking_statuses(vehicle_id=None):
     now = timezone.now()
     pending = Booking.objects.filter(status=Booking.Status.PENDING, expires_at__lte=now)
     completed = Booking.objects.filter(status=Booking.Status.CONFIRMED, ends_at__lte=now)
+    ongoing = Booking.objects.filter(status=Booking.Status.CONFIRMED, starts_at__lte=now, ends_at__gt=now)
     if vehicle_id is not None:
         pending = pending.filter(vehicle_id=vehicle_id)
         completed = completed.filter(vehicle_id=vehicle_id)
+        ongoing = ongoing.filter(vehicle_id=vehicle_id)
     pending.update(status=Booking.Status.EXPIRED, updated_at=now)
-    completed.update(status=Booking.Status.COMPLETED, updated_at=now)
+    ongoing.update(status=Booking.Status.ONGOING, updated_at=now)
+    for booking in completed.select_related('customer', 'vehicle__shop__owner'):
+        if booking.status != Booking.Status.CONFIRMED:
+            continue
+        booking.status = Booking.Status.COMPLETED
+        booking.save(update_fields=['status', 'updated_at'])
+        notify_booking(booking, BookingNotification.Event.COMPLETED, [booking.customer, booking.vehicle.shop.owner])
 
 
 def quote_price(vehicle, starts_at, ends_at):
@@ -104,6 +114,7 @@ class BookingViewSet(viewsets.GenericViewSet):
                 quoted_price=quote_price(vehicle, starts_at, ends_at),
                 customer_note=serializer.validated_data.get('customer_note', '').strip(),
             )
+            notify_booking(booking, BookingNotification.Event.REQUESTED, [booking.customer, vehicle.shop.owner])
         return Response(
             BookingSerializer(booking, context={'request': request}).data,
             status=status.HTTP_201_CREATED,
@@ -152,7 +163,7 @@ class BookingViewSet(viewsets.GenericViewSet):
             else:
                 conflict = Booking.objects.select_for_update().filter(
                     vehicle=locked_vehicle,
-                    status=Booking.Status.CONFIRMED,
+                    status__in=(Booking.Status.CONFIRMED, Booking.Status.ONGOING),
                     starts_at__lt=locked_booking.ends_at,
                     ends_at__gt=locked_booking.starts_at,
                 ).exclude(pk=locked_booking.pk).exists()
@@ -163,6 +174,7 @@ class BookingViewSet(viewsets.GenericViewSet):
                 locked_booking.owner_response_note = str(request.data.get('note', '')).strip()[:500]
                 locked_booking.save(update_fields=['status', 'responded_at', 'owner_response_note', 'updated_at'])
                 booking = locked_booking
+                notify_booking(booking, BookingNotification.Event.CONFIRMED, [booking.customer])
         if expired:
             raise BookingConflict('This request expired after five minutes and can no longer be accepted.')
         return Response(BookingSerializer(booking, context={'request': request}).data)
@@ -183,10 +195,40 @@ class BookingViewSet(viewsets.GenericViewSet):
                 locked_booking.owner_response_note = str(request.data.get('note', '')).strip()[:500]
                 locked_booking.save(update_fields=['status', 'responded_at', 'owner_response_note', 'updated_at'])
                 booking = locked_booking
+                notify_booking(booking, BookingNotification.Event.REJECTED, [booking.customer])
                 expired = False
         if expired:
             raise BookingConflict('This request expired after five minutes.')
         return Response(BookingSerializer(booking, context={'request': request}).data)
+
+    @action(detail=False, methods=['get'])
+    def dashboard(self, request):
+        if request.user.role != 'CUSTOMER':
+            raise PermissionDenied('Customer accounts only.')
+        refresh_booking_statuses()
+        qs = Booking.objects.filter(customer=request.user)
+        now = timezone.now()
+        return Response({'total': qs.count(), 'upcoming': qs.filter(status=Booking.Status.CONFIRMED, starts_at__gt=now).count(), 'active': qs.filter(status=Booking.Status.ONGOING).count(), 'completed': qs.filter(status=Booking.Status.COMPLETED).count(), 'pending': qs.filter(status=Booking.Status.PENDING).count()})
+
+    @action(detail=False, methods=['get'], url_path='availability')
+    def availability(self, request):
+        from rest_framework import serializers
+
+        class AvailabilityQuerySerializer(serializers.Serializer):
+            vehicle_id = serializers.IntegerField(min_value=1)
+            starts_at = serializers.DateTimeField()
+            ends_at = serializers.DateTimeField()
+
+        params = AvailabilityQuerySerializer(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        values = params.validated_data
+        vehicle = get_object_or_404(Vehicle.objects.select_related('shop'), pk=values['vehicle_id'], is_active=True, is_available=True, shop__approval_status=RentalShop.ApprovalStatus.APPROVED)
+        start, end = values['starts_at'], values['ends_at']
+        if start <= timezone.now() or end <= start:
+            raise ValidationError({'dates': 'Choose a future pickup and a return after pickup.'})
+        refresh_booking_statuses(vehicle.pk)
+        available = not Booking.objects.filter(vehicle=vehicle, status__in=BLOCKING_STATUSES, starts_at__lt=end, ends_at__gt=start).exists()
+        return Response({'available': available, 'quoted_price': str(quote_price(vehicle, start, end)), 'currency': 'NPR', 'pricing_unit': vehicle.pricing_unit})
 
     @action(detail=True, methods=['post'], url_path='cancel')
     def cancel(self, request, pk=None):
@@ -209,7 +251,26 @@ class BookingViewSet(viewsets.GenericViewSet):
                 locked_booking.cancelled_at = timezone.now()
                 locked_booking.save(update_fields=['status', 'cancelled_at', 'updated_at'])
                 booking = locked_booking
+                notify_booking(booking, BookingNotification.Event.CANCELLED, [booking.customer, booking.vehicle.shop.owner])
                 expired = False
         if expired:
             raise BookingConflict('This request expired after five minutes.')
         return Response(BookingSerializer(booking, context={'request': request}).data)
+
+
+class NotificationListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        queryset = BookingNotification.objects.filter(user=request.user).select_related('booking')
+        return Response({'unread_count': queryset.filter(is_read=False).count(), 'results': BookingNotificationSerializer(queryset, many=True).data})
+
+
+class NotificationReadView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, pk):
+        notification = get_object_or_404(BookingNotification, pk=pk, user=request.user)
+        notification.is_read = True
+        notification.save(update_fields=['is_read'])
+        return Response(BookingNotificationSerializer(notification).data)

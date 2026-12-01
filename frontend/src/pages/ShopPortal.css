@@ -302,3 +302,4 @@
 @media (prefers-reduced-motion: reduce) {
   .vehicle-manager *, .vehicle-manager *::before, .vehicle-manager *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.owner-booking-notifications { display: grid; gap: 8px; }.owner-booking-notifications button { display: grid; gap: 5px; padding: 13px; border: 1px solid #e0e6df; border-radius: 7px; color: #172c40; background: #fffefa; text-align: left; cursor: pointer; }.owner-booking-notifications button.unread { border-left: 3px solid #6f9f92; background: #f5faf4; }.owner-booking-notifications span,.owner-booking-notifications small { color: #718078; font-size: 10px; }

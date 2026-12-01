@@ -119,3 +119,4 @@
 @media (prefers-reduced-motion: reduce) {
   .market-vehicle-card, .market-vehicle-image img { transition: none; }
 }
+.vehicle-booking-quote { margin: 0; padding: 10px; border-radius: 5px; color: #31594e; background: #edf4ed; font-size: 11px; line-height: 1.5; }

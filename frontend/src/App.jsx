@@ -3,7 +3,7 @@ import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google'
 import LandingPage from './pages/LandingPage.jsx'
 import ShopPortal from './pages/ShopPortal.jsx'
 import VehicleMarketplace from './pages/VehicleMarketplace.jsx'
-import CustomerBookings from './pages/CustomerBookings.jsx'
+import CustomerHub from './pages/CustomerHub.jsx'
 import './App.css'
 
 const routes = { signIn: '/signin', signUp: '/signup', forgotPassword: '/forgot-password' }
@@ -386,7 +386,7 @@ function AccountPage({ user, accessToken, onUserUpdated, onLogout, navigate }) {
       </div>
     </>}
     {notice && <p className="form-notice" role="status">{notice}</p>}
-  </div>{user.role === 'CUSTOMER' && <div className="auth-card account-card"><CustomerBookings accessToken={accessToken} /></div>}</></AuthLayout>
+  </div>{user.role === 'CUSTOMER' && <div className="auth-card account-card"><div className="customer-account-shortcut"><h2>Manage your rentals</h2><p>View upcoming trips, booking history, and updates from rental shops.</p><button className="primary-button" type="button" onClick={(event) => navigate(event, '/dashboard')}>Open customer dashboard</button></div></div>}</></AuthLayout>
 }
 
 function GoogleRegistration({ challenge, onAuthenticated, onCancel }) {
@@ -636,14 +636,16 @@ function AuthApp({ googleConfigured }) {
   }, [])
 
   useEffect(() => {
-    if (!sessionChecking && !auth && [accountRoute, shopRoute, adminShopRoute].includes(path)) {
+    const customerRoute = /^\/(dashboard|bookings|notifications)(\/.*)?$/.test(path)
+    if (!sessionChecking && !auth && ([accountRoute, shopRoute, adminShopRoute].includes(path) || customerRoute)) {
       window.history.replaceState({}, '', routes.signIn)
     }
   }, [auth, path, sessionChecking])
 
   useEffect(() => {
     const vehicleRoute = path === vehicleListRoute || /^\/vehicles\/\d+$/.test(path)
-    if (auth?.user && path !== '/' && path !== accountRoute && path !== shopRoute && path !== adminShopRoute && !vehicleRoute) {
+    const customerRoute = /^\/(dashboard|bookings|notifications)(\/.*)?$/.test(path)
+    if (auth?.user && path !== '/' && path !== accountRoute && path !== shopRoute && path !== adminShopRoute && !vehicleRoute && !customerRoute) {
       window.history.replaceState({}, '', '/')
     }
   }, [auth?.user, path])
@@ -677,6 +679,7 @@ function AuthApp({ googleConfigured }) {
   if (path === vehicleListRoute) return <VehicleMarketplace user={auth?.user || null} accessToken={auth?.access} onLogout={logout} navigate={navigate} />
   const vehicleDetailMatch = path.match(/^\/vehicles\/(\d+)$/)
   if (vehicleDetailMatch) return <VehicleMarketplace vehicleId={vehicleDetailMatch[1]} user={auth?.user || null} accessToken={auth?.access} onLogout={logout} navigate={navigate} />
+  if (auth?.user?.role === 'CUSTOMER' && /^\/(dashboard|bookings|notifications)(\/.*)?$/.test(path)) return <CustomerHub user={auth.user} accessToken={auth.access} path={path} navigate={navigate} onLogout={logout} />
   if ([shopRoute, adminShopRoute].includes(path) && sessionChecking) return <AuthLayout><p className="session-loading" role="status">Checking your session…</p></AuthLayout>
   if ([shopRoute, adminShopRoute].includes(path) && !auth) return <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />
   if (auth?.user && path === shopRoute) return <ShopPortal key="shop-dashboard" user={auth.user} accessToken={auth.access} onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onHome={(event) => navigate(event, '/')} onLogout={logout} navigate={navigate} />

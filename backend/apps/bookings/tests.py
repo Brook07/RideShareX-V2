@@ -1,7 +1,10 @@
 from datetime import timedelta
+from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.test import TestCase
+from django.test.utils import override_settings
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -9,7 +12,7 @@ from rest_framework.test import APIClient
 from apps.accounts.models import RentalShop
 from apps.vehicles.models import Vehicle
 
-from .models import Booking
+from .models import Booking, BookingNotification
 
 User = get_user_model()
 
@@ -78,6 +81,7 @@ class BookingApiTests(TestCase):
         self.assertAlmostEqual((booking.expires_at - booking.created_at).total_seconds(), 300, delta=2)
         self.assertEqual(str(booking.quoted_price), '100.00')
         self.assertTrue(response.data['can_cancel'])
+        self.assertEqual(BookingNotification.objects.filter(booking=booking, event='requested').count(), 2)
 
         response = self.client.post(f'/api/bookings/{booking.pk}/cancel/', {}, format='json')
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -133,6 +137,48 @@ class BookingApiTests(TestCase):
         response = self.client.post('/api/bookings/', self.request_data(), format='json')
 
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_invalid_dates_are_rejected_and_backend_availability_returns_quote(self):
+        self.authenticate(self.customer)
+        invalid = self.client.post('/api/bookings/', self.request_data(ends_at=self.starts_at.isoformat()), format='json')
+        self.assertEqual(invalid.status_code, status.HTTP_400_BAD_REQUEST)
+        query = '/api/bookings/availability/?' + urlencode({'vehicle_id': self.vehicle.pk, 'starts_at': self.starts_at.isoformat(), 'ends_at': self.ends_at.isoformat()})
+        available = self.client.get(query)
+        self.assertEqual(available.status_code, status.HTTP_200_OK)
+        self.assertEqual(available.data['quoted_price'], '100.00')
+        self.assertTrue(available.data['available'])
+
+    def test_notification_read_is_scoped_to_authenticated_user(self):
+        self.authenticate(self.customer)
+        created = self.client.post('/api/bookings/', self.request_data(), format='json')
+        notification = BookingNotification.objects.filter(booking_id=created.data['id'], user=self.customer).first()
+        self.assertIsNotNone(notification)
+        self.authenticate(self.other_owner)
+        response = self.client.post(f'/api/bookings/notifications/{notification.pk}/read/', {}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        notification.refresh_from_db()
+        self.assertFalse(notification.is_read)
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+    def test_booking_request_email_is_sent_after_commit(self):
+        self.authenticate(self.customer)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post('/api/bookings/', self.request_data(), format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(len(mail.outbox), 2)
+        self.assertIn(str(response.data['id']), mail.outbox[0].subject)
+
+    def test_owner_rejection_notifies_customer_and_releases_period(self):
+        self.authenticate(self.customer)
+        created = self.client.post('/api/bookings/', self.request_data(), format='json')
+        self.authenticate(self.owner)
+        rejected = self.client.post(f"/api/bookings/{created.data['id']}/reject/", {}, format='json')
+        self.assertEqual(rejected.status_code, status.HTTP_200_OK)
+        self.assertEqual(rejected.data['status'], Booking.Status.REJECTED)
+        self.assertTrue(BookingNotification.objects.filter(booking_id=created.data['id'], user=self.customer, event='rejected').exists())
+        self.authenticate(self.customer)
+        replacement = self.client.post('/api/bookings/', self.request_data(), format='json')
+        self.assertEqual(replacement.status_code, status.HTTP_201_CREATED)
 
     def test_vehicle_delete_is_protected_after_a_booking_exists(self):
         self.authenticate(self.customer)
