@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import heroImage from '../assets/login_page_hero.webp'
+import NotificationBell from '../components/NotificationBell.jsx'
 import './LandingPage.css'
 
 const currentYear = new Date().getFullYear()
@@ -140,7 +141,7 @@ function Brand({ inverse = false, navigate }) {
   )
 }
 
-export function LandingNavigation({ user, onLogout, navigate }) {
+export function LandingNavigation({ user, accessToken, onLogout, navigate, onSelectNotification }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [activeHref, setActiveHref] = useState(window.location.pathname === '/' ? window.location.hash || '#home' : window.location.pathname.startsWith('/vehicles') ? '/vehicles' : '')
@@ -205,6 +206,7 @@ export function LandingNavigation({ user, onLogout, navigate }) {
           </>}
         </div>
       </nav>
+      {user && <NotificationBell accessToken={accessToken} role={user.role} navigate={navigate} onSelectNotification={onSelectNotification} />}
     </header>
   )
 }
@@ -329,14 +331,14 @@ function LandingFooter() {
   )
 }
 
-export default function LandingPage({ user = null, onLogout, navigate }) {
+export default function LandingPage({ user = null, accessToken, onLogout, navigate }) {
   return (
     <MotionConfig reducedMotion="user">
       <main className="landing-page">
         <section id="home" className="landing-hero">
           <img className="landing-hero-image" src={heroImage} alt="A car and scooter on a scenic city road at sunset" fetchPriority="high" />
           <div className="landing-hero-overlay" aria-hidden="true" />
-          <LandingNavigation user={user} onLogout={onLogout} navigate={navigate} />
+          <LandingNavigation user={user} accessToken={accessToken} onLogout={onLogout} navigate={navigate} />
           <div className="landing-hero-content">
             <motion.div initial="hidden" animate="visible" variants={reveal} transition={{ duration: 0.55 }}>
               <span className="landing-hero-kicker"><span /> A better way to share the road</span>

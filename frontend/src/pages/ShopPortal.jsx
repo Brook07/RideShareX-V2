@@ -164,7 +164,10 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
   const canEdit = !approved || isEditing
 
   return <div className="landing-page shop-shell">
-    <LandingNavigation user={user} onLogout={onLogout} navigate={navigate} />
+    <LandingNavigation user={user} accessToken={accessToken} onLogout={onLogout} navigate={navigate} onSelectNotification={() => {
+      if (profileMode) navigate(null, '/shop')
+      else setDashboardView('bookings')
+    }} />
     <main className="shop-portal">
     <section className="shop-portal-content">
       {loading ? <p role="status">Loading shop information…</p> : isAdmin ? <>

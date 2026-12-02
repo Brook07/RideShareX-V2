@@ -109,6 +109,13 @@ class VehicleSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'shop_id': 'Vehicles are always assigned to your approved shop.'})
         if self.instance and 'shop_id' in attrs:
             raise serializers.ValidationError({'shop_id': 'A vehicle cannot be moved to another shop.'})
+        if self.instance and attrs.get('is_available') is True:
+            from apps.bookings.models import Booking
+            if Booking.objects.filter(
+                vehicle=self.instance,
+                status__in=(Booking.Status.CONFIRMED, Booking.Status.ONGOING),
+            ).exists():
+                raise serializers.ValidationError({'is_available': 'This vehicle has an active booking and cannot be made available yet.'})
         return attrs
 
     def create(self, validated_data):

@@ -103,6 +103,15 @@ class BookingApiTests(TestCase):
         accepted = self.client.post(f"/api/bookings/{created.data['id']}/accept/", {}, format='json')
         self.assertEqual(accepted.status_code, status.HTTP_200_OK, accepted.data)
         self.assertEqual(accepted.data['status'], Booking.Status.CONFIRMED)
+        self.vehicle.refresh_from_db()
+        self.assertFalse(self.vehicle.is_available)
+        marketplace = self.client.get('/api/vehicles/')
+        self.assertNotIn(self.vehicle.pk, [item['id'] for item in marketplace.data])
+        self.authenticate(self.customer)
+        cancelled = self.client.post(f"/api/bookings/{created.data['id']}/cancel/", {}, format='json')
+        self.assertEqual(cancelled.status_code, status.HTTP_200_OK)
+        self.vehicle.refresh_from_db()
+        self.assertTrue(self.vehicle.is_available)
 
     def test_owner_cannot_manage_another_shops_booking_and_customer_cannot_accept(self):
         self.authenticate(self.customer)

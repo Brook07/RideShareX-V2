@@ -16,7 +16,6 @@ function requestError(data) {
 export default function OwnerBookingManager({ accessToken, onBack }) {
   const [bookings, setBookings] = useState([])
   const [vehicles, setVehicles] = useState([])
-  const [notifications, setNotifications] = useState([])
   const [loading, setLoading] = useState(true)
   const [busyId, setBusyId] = useState(null)
   const [error, setError] = useState('')
@@ -25,22 +24,18 @@ export default function OwnerBookingManager({ accessToken, onBack }) {
   const loadDashboard = useCallback(async () => {
     try {
       const headers = { Authorization: `Bearer ${accessToken}` }
-      const [bookingResponse, vehicleResponse, notificationResponse] = await Promise.all([
+      const [bookingResponse, vehicleResponse] = await Promise.all([
         fetch('/api/bookings/owner/', { headers }),
         fetch('/api/vehicles/mine/', { headers }),
-        fetch('/api/bookings/notifications/', { headers }),
       ])
-      const [bookingData, vehicleData, notificationData] = await Promise.all([
+      const [bookingData, vehicleData] = await Promise.all([
         bookingResponse.json().catch(() => ({})),
         vehicleResponse.json().catch(() => ({})),
-        notificationResponse.json().catch(() => ({})),
       ])
       if (!bookingResponse.ok) throw new Error(requestError(bookingData))
       if (!vehicleResponse.ok) throw new Error(requestError(vehicleData))
-      if (!notificationResponse.ok) throw new Error(requestError(notificationData))
       setBookings(bookingData)
       setVehicles(vehicleData)
-      setNotifications(notificationData.results || [])
       setError('')
     } catch (requestFailure) {
       setError(requestFailure.message)
@@ -79,12 +74,6 @@ export default function OwnerBookingManager({ accessToken, onBack }) {
     }
   }
 
-  async function readNotification(item) {
-    if (item.is_read) return
-    const response = await fetch(`/api/bookings/notifications/${item.id}/read/`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } })
-    if (response.ok) setNotifications((current) => current.map((notification) => notification.id === item.id ? { ...notification, is_read: true } : notification))
-  }
-
   function BookingCard({ booking, actions = false }) {
     return <article className="owner-booking-card">
       <div className="owner-booking-photo">{booking.vehicle.image ? <img src={booking.vehicle.image} alt="" /> : <CarFront aria-hidden="true" />}<span className={`owner-booking-status owner-booking-status-${booking.status}`}>{booking.status}</span></div>
@@ -103,7 +92,6 @@ export default function OwnerBookingManager({ accessToken, onBack }) {
     {error && <p className="shop-error" role="alert">{error}</p>}{notice && <p className="shop-notice" role="status">{notice}</p>}
     <div className="owner-booking-stats"><article><span><CarFront aria-hidden="true" /></span><div><strong>{vehicles.length}</strong><small>Total vehicles</small></div></article><article><span><Check aria-hidden="true" /></span><div><strong>{availableVehicles}</strong><small>Available to rent</small></div></article><article><span><Clock3 aria-hidden="true" /></span><div><strong>{pending.length}</strong><small>Pending requests</small></div></article><article><span><CalendarClock aria-hidden="true" /></span><div><strong>{activeRentals.length}</strong><small>Active rentals</small></div></article></div>
     {loading ? <p className="shop-empty" role="status">Loading your booking activity…</p> : <>
-      <section className="owner-booking-section"><div className="owner-booking-section-heading"><div><p className="shop-eyebrow">BOOKING UPDATES</p><h3>Notifications</h3></div><span>{notifications.filter((item) => !item.is_read).length} unread</span></div>{notifications.length ? <div className="owner-booking-notifications">{notifications.map((item) => <button type="button" key={item.id} className={item.is_read ? '' : 'unread'} onClick={() => { void readNotification(item) }}><strong>{item.title}</strong><span>{item.message}</span><small>{formatDate(item.created_at)}</small></button>)}</div> : <p className="owner-booking-empty">Booking updates will appear here.</p>}</section>
       <section className="owner-booking-section"><div className="owner-booking-section-heading"><div><p className="shop-eyebrow">ACTION NEEDED</p><h3>Booking requests</h3></div><span>{pending.length}</span></div>{pending.length ? <div className="owner-booking-list">{pending.map((booking) => <BookingCard key={booking.id} booking={booking} actions />)}</div> : <p className="owner-booking-empty"><Clock3 aria-hidden="true" />No new booking requests right now.</p>}</section>
       <section className="owner-booking-section"><div className="owner-booking-section-heading"><div><p className="shop-eyebrow">ON THE ROAD</p><h3>Active rentals</h3></div><span>{activeRentals.length}</span></div>{activeRentals.length ? <div className="owner-booking-list">{activeRentals.map((booking) => <BookingCard key={booking.id} booking={booking} />)}</div> : <p className="owner-booking-empty">No vehicles are currently rented.</p>}</section>
       <section className="owner-booking-section"><div className="owner-booking-section-heading"><div><p className="shop-eyebrow">SCHEDULED</p><h3>Upcoming rentals</h3></div><span>{upcoming.length}</span></div>{upcoming.length ? <div className="owner-booking-list">{upcoming.map((booking) => <BookingCard key={booking.id} booking={booking} />)}</div> : <p className="owner-booking-empty">No confirmed upcoming rentals.</p>}</section>

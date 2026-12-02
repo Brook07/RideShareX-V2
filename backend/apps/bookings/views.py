@@ -40,12 +40,27 @@ def refresh_booking_statuses(vehicle_id=None):
         ongoing = ongoing.filter(vehicle_id=vehicle_id)
     pending.update(status=Booking.Status.EXPIRED, updated_at=now)
     ongoing.update(status=Booking.Status.ONGOING, updated_at=now)
-    for booking in completed.select_related('customer', 'vehicle__shop__owner'):
-        if booking.status != Booking.Status.CONFIRMED:
-            continue
-        booking.status = Booking.Status.COMPLETED
-        booking.save(update_fields=['status', 'updated_at'])
-        notify_booking(booking, BookingNotification.Event.COMPLETED, [booking.customer, booking.vehicle.shop.owner])
+    for booking_id, vehicle_id in completed.values_list('pk', 'vehicle_id'):
+        with transaction.atomic():
+            vehicle = Vehicle.objects.select_for_update().get(pk=vehicle_id)
+            booking = Booking.objects.select_for_update().select_related('customer', 'vehicle__shop__owner').get(pk=booking_id)
+            if booking.status != Booking.Status.CONFIRMED or booking.ends_at > now:
+                continue
+            booking.status = Booking.Status.COMPLETED
+            booking.save(update_fields=['status', 'updated_at'])
+            sync_vehicle_availability(vehicle)
+            notify_booking(booking, BookingNotification.Event.COMPLETED, [booking.customer, booking.vehicle.shop.owner])
+
+
+def sync_vehicle_availability(vehicle):
+    has_reserved_dates = Booking.objects.filter(
+        vehicle=vehicle,
+        status__in=(Booking.Status.CONFIRMED, Booking.Status.ONGOING),
+    ).exists()
+    available = not has_reserved_dates
+    if vehicle.is_available != available:
+        vehicle.is_available = available
+        vehicle.save(update_fields=['is_available', 'updated_at'])
 
 
 def quote_price(vehicle, starts_at, ends_at):
@@ -174,6 +189,8 @@ class BookingViewSet(viewsets.GenericViewSet):
                 locked_booking.owner_response_note = str(request.data.get('note', '')).strip()[:500]
                 locked_booking.save(update_fields=['status', 'responded_at', 'owner_response_note', 'updated_at'])
                 booking = locked_booking
+                locked_vehicle.is_available = False
+                locked_vehicle.save(update_fields=['is_available', 'updated_at'])
                 notify_booking(booking, BookingNotification.Event.CONFIRMED, [booking.customer])
         if expired:
             raise BookingConflict('This request expired after five minutes and can no longer be accepted.')
@@ -237,6 +254,7 @@ class BookingViewSet(viewsets.GenericViewSet):
             pk=pk,
         )
         with transaction.atomic():
+            locked_vehicle = Vehicle.objects.select_for_update().get(pk=booking.vehicle_id)
             locked_booking = Booking.objects.select_for_update().get(pk=booking.pk)
             if locked_booking.status == Booking.Status.PENDING and locked_booking.expires_at <= timezone.now():
                 locked_booking.status = Booking.Status.EXPIRED
@@ -251,6 +269,7 @@ class BookingViewSet(viewsets.GenericViewSet):
                 locked_booking.cancelled_at = timezone.now()
                 locked_booking.save(update_fields=['status', 'cancelled_at', 'updated_at'])
                 booking = locked_booking
+                sync_vehicle_availability(locked_vehicle)
                 notify_booking(booking, BookingNotification.Event.CANCELLED, [booking.customer, booking.vehicle.shop.owner])
                 expired = False
         if expired:

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CalendarClock, CarFront, Check, Clock3, LayoutDashboard, LogOut, Bell, ArrowLeft } from 'lucide-react'
+import NotificationBell from '../components/NotificationBell.jsx'
 import './CustomerHub.css'
 
 const money = (value) => `NPR ${new Intl.NumberFormat('en-NP', { maximumFractionDigits: 2 }).format(Number(value || 0))}`
@@ -61,7 +62,7 @@ export default function CustomerHub({ user, accessToken, path, navigate, onLogou
 
   const title = path === '/dashboard' ? 'Your dashboard' : path === '/bookings/upcoming' ? 'Upcoming rentals' : path === '/bookings/history' ? 'Booking history' : path === '/notifications' ? 'Notifications' : detail ? `Booking #${detail.id}` : 'My bookings'
   return <main className="customer-hub">
-    <header className="customer-hub-header"><a href="/" onClick={(e) => navigate(e, '/')} className="customer-hub-brand">RideShare<span>X</span></a><div><span>{user.name || user.email}</span><button onClick={onLogout}><LogOut size={16} /> Sign out</button></div></header>
+    <header className="customer-hub-header"><a href="/" onClick={(e) => navigate(e, '/')} className="customer-hub-brand">RideShare<span>X</span></a><div className="customer-hub-account-actions"><span>{user.name || user.email}</span><button onClick={onLogout}><LogOut size={16} /> Sign out</button><NotificationBell accessToken={accessToken} role={user.role} navigate={navigate} /></div></header>
     <div className="customer-hub-layout"><nav className="customer-hub-nav" aria-label="Customer navigation"><p>YOUR ACCOUNT</p>{[['/dashboard', 'Dashboard', LayoutDashboard], ['/bookings', 'My bookings', CalendarClock], ['/bookings/upcoming', 'Upcoming rentals', Clock3], ['/bookings/history', 'Booking history', Check], ['/notifications', `Notifications${unread ? ` (${unread})` : ''}`, Bell]].map(([href, label, Icon]) => <a key={href} className={path === href ? 'active' : ''} href={href} onClick={(e) => navigate(e, href)}><Icon size={17} />{label}</a>)}</nav>
       <section className="customer-hub-main"><p className="customer-hub-eyebrow">RIDESHAREX · CUSTOMER</p><h1>{title}</h1>{error && <p className="hub-error" role="alert">{error}</p>}{notice && <p className="hub-notice" role="status">{notice}</p>}
         {loading ? <p role="status">Loading your activity…</p> : path === '/dashboard' ? <>

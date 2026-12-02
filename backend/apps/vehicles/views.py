@@ -44,6 +44,7 @@ class VehicleViewSet(viewsets.ModelViewSet):
 
         return vehicles.filter(
             is_active=True,
+            is_available=True,
             shop__approval_status=RentalShop.ApprovalStatus.APPROVED,
         )
 
