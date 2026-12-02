@@ -1,439 +1,228 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { MotionConfig, motion } from 'framer-motion'
 import {
-  ArrowDown,
-  ArrowRight,
-  ArrowUpRight,
-  BadgeCheck,
-  Bell,
-  CalendarDays,
-  CarFront,
-  ChevronDown,
-  Fuel,
-  House,
-  LogOut,
-  Mail,
-  MapPin,
-  Menu,
-  Share2,
-  Settings2,
-  ShieldCheck,
-  Store,
-  UsersRound,
-  UserRound,
-  X,
+  ArrowDown, ArrowLeftRight, ArrowRight, ArrowUpRight, Bell, CalendarDays, CarFront,
+  Check, ChevronDown, House, LogOut, Mail, MapPin, Menu,
+  Search, ShieldCheck, Store, UsersRound, UserRound, X,
 } from 'lucide-react'
-import heroImage from '../assets/login_page_hero.webp'
 import NotificationBell from '../components/NotificationBell.jsx'
 import './LandingPage.css'
 
 const currentYear = new Date().getFullYear()
-
+const currentDate = new Date().toISOString().slice(0, 10)
+const vehicleCategories = [
+  { value: 'motorcycle', label: 'Motorcycles', description: 'For city rides and weekend adventures.', icon: CarFront },
+  { value: 'car', label: 'Cars', description: 'Comfortable rides for everyday journeys.', icon: CarFront },
+  { value: 'suv', label: 'SUVs', description: 'Space for longer trips and bigger plans.', icon: CarFront },
+]
 const navigation = [
   { label: 'Home', href: '#home', icon: House },
-  { label: 'Browse Vehicles', href: '/vehicles', icon: CarFront },
+  { label: 'Explore Vehicles', href: '/vehicles', icon: CarFront },
+  { label: 'How It Works', href: '#how-it-works', icon: CalendarDays },
+  { label: 'Become a Partner', href: '/shop', icon: Store },
 ]
-
-const vehicles = [
-  {
-    name: 'City Sedan',
-    category: 'Comfort',
-    location: 'Brooklyn, New York',
-    rate: '$48',
-    seats: '5 seats',
-    transmission: 'Automatic',
-    fuel: 'Hybrid',
-    image: 'https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?auto=format&fit=crop&w=1000&q=85',
-    alt: 'Dark blue performance sedan parked outdoors',
-  },
-  {
-    name: 'Electric Touring',
-    category: 'Electric',
-    location: 'Queens, New York',
-    rate: '$72',
-    seats: '5 seats',
-    transmission: 'Automatic',
-    fuel: 'Electric',
-    image: 'https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?auto=format&fit=crop&w=1000&q=85',
-    alt: 'Modern vehicle ready for a city drive',
-  },
-  {
-    name: 'Weekend Coupe',
-    category: 'Premium',
-    location: 'Jersey City, New Jersey',
-    rate: '$96',
-    seats: '4 seats',
-    transmission: 'Automatic',
-    fuel: 'Gasoline',
-    image: 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=1000&q=85',
-    alt: 'Red sports coupe on a mountain road',
-  },
-]
-
-const steps = [
-  {
-    number: '01',
-    title: 'Create your profile',
-    description: 'Set up your RideShareX account with email verification or Google sign-in.',
-    icon: <UsersRound aria-hidden="true" />,
-  },
-  {
-    number: '02',
-    title: 'Explore the fleet',
-    description: 'Compare vehicle types and example details to find a ride that suits your plans.',
-    icon: <CarFront aria-hidden="true" />,
-  },
-  {
-    number: '03',
-    title: 'Plan your next trip',
-    description: 'Review the vehicle information and connect with the owner as the marketplace grows.',
-    icon: <ArrowUpRight aria-hidden="true" />,
-  },
-]
-
-const benefits = [
-  {
-    number: '01',
-    title: 'Choice for the journey',
-    text: 'From practical city cars to weekend-ready rides, explore options for different kinds of travel.',
-    icon: <CarFront aria-hidden="true" />,
-  },
-  {
-    number: '02',
-    title: 'Identity-aware accounts',
-    text: 'Email verification and verified Google sign-in help people create accounts with confidence.',
-    icon: <ShieldCheck aria-hidden="true" />,
-  },
-  {
-    number: '03',
-    title: 'A simpler starting point',
-    text: 'Keep your profile and trip discovery in one place, with clear vehicle details to compare.',
-    icon: <BadgeCheck aria-hidden="true" />,
-  },
-]
-
-const testimonials = [
-  {
-    quote: 'Finding a car that fits the weekend plan felt straightforward. I knew what I wanted before I reached out.',
-    name: 'Jordan M.',
-    detail: 'Weekend traveler',
-    initials: 'JM',
-  },
-  {
-    quote: 'I like having a few different vehicle styles to compare instead of starting my search from scratch.',
-    name: 'Taylor R.',
-    detail: 'City driver',
-    initials: 'TR',
-  },
-]
-
-const reveal = {
-  hidden: { opacity: 0, y: 22 },
-  visible: { opacity: 1, y: 0 },
-}
+const reveal = { hidden: { opacity: 0, y: 18 }, visible: { opacity: 1, y: 0 } }
 
 function Brand({ inverse = false, navigate }) {
-  return (
-    <a className={`landing-brand${inverse ? ' landing-brand-inverse' : ''}`} href="/" aria-label="RideShareX home" onClick={(event) => navigate?.(event, '/')}>
-      <span className="landing-brand-mark"><CarFront aria-hidden="true" /></span>
-      <span>RideShare<span className="landing-brand-accent">X</span></span>
-    </a>
-  )
+  return <a className={`landing-brand${inverse ? ' landing-brand-inverse' : ''}`} href="/" aria-label="RideShareX home" onClick={(event) => navigate?.(event, '/')}>
+    <span className="landing-brand-mark"><CarFront aria-hidden="true" /></span>
+    <span>RideShare<span className="landing-brand-accent">X</span></span>
+  </a>
 }
 
-export function LandingNavigation({ user, accessToken, onLogout, navigate, onSelectNotification }) {
+export function LandingNavigation({ user, accessToken, onLogout, onSwitchAccount, navigate, onSelectNotification }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [activeHref, setActiveHref] = useState(window.location.pathname === '/' ? window.location.hash || '#home' : window.location.pathname.startsWith('/vehicles') ? '/vehicles' : '')
   const closeMenu = () => setMenuOpen(false)
   const closeProfile = () => setProfileOpen(false)
-  const initials = (user?.name || user?.email || '?')
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part) => part[0])
-    .join('')
-    .toUpperCase()
+  const initials = (user?.name || user?.email || '?').split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
   const shopPath = user?.is_staff ? '/shop/admin' : '/shop'
-  const shopActionLabel = user?.is_staff
-    ? 'Review applications'
-    : user?.role === 'SHOP_OWNER'
-      ? 'Shop dashboard'
-      : 'Become a rental shop'
+  const shopActionLabel = user?.is_staff ? 'Review applications' : user?.role === 'SHOP_OWNER' ? 'Shop dashboard' : 'Become a rental shop'
+  const visibleNavigation = navigation.filter((item) => item.href !== '/shop' || user?.role !== 'SHOP_OWNER')
 
-  return (
-    <header className="landing-header">
-      <Brand inverse navigate={navigate} />
-      <button
-        className="landing-menu-toggle"
-        type="button"
-        aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-        aria-expanded={menuOpen}
-        aria-controls="landing-navigation"
-        onClick={() => setMenuOpen((open) => !open)}
-      >
-        {menuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
-      </button>
-      <nav id="landing-navigation" className={`landing-navigation${menuOpen ? ' landing-navigation-open' : ''}`} aria-label="Main navigation">
-        <div className="landing-nav-links">
-          {navigation.map((item) => (
-            <a key={item.href} className={activeHref === item.href ? 'landing-nav-link-active' : ''} href={item.href.startsWith('#') && window.location.pathname !== '/' ? '/' : item.href} aria-current={activeHref === item.href ? 'page' : undefined} onClick={(event) => { setActiveHref(item.href); closeMenu(); if (item.href.startsWith('/') || window.location.pathname !== '/') navigate(event, item.href.startsWith('#') ? '/' : item.href) }}>
-              <item.icon aria-hidden="true" />{item.label}
-            </a>
-          ))}
+  return <header className="landing-header">
+    <Brand inverse navigate={navigate} />
+    <button className="landing-menu-toggle" type="button" aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'} aria-expanded={menuOpen} aria-controls="landing-navigation" onClick={() => setMenuOpen((open) => !open)}>
+      {menuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
+    </button>
+    <nav id="landing-navigation" className={`landing-navigation${menuOpen ? ' landing-navigation-open' : ''}`} aria-label="Main navigation">
+      <div className="landing-nav-links">{visibleNavigation.map((item) => <a key={item.href} className={activeHref === item.href ? 'landing-nav-link-active' : ''} href={item.href} aria-current={activeHref === item.href ? 'page' : undefined} onClick={(event) => {
+        setActiveHref(item.href)
+        closeMenu()
+        if (item.href.startsWith('/') || window.location.pathname !== '/') navigate(event, item.href.startsWith('#') ? '/' : item.href)
+      }}><item.icon aria-hidden="true" />{item.label}</a>)}</div>
+      <div className="landing-nav-actions">{user ? <>
+        <a className="landing-button landing-button-shop" href={shopPath} onClick={(event) => { closeMenu(); navigate(event, shopPath) }}><Store aria-hidden="true" />{shopActionLabel}</a>
+        <div className="landing-profile">
+          <button className="landing-profile-trigger" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} aria-haspopup="true" onClick={() => setProfileOpen((open) => !open)}>
+            <span className="landing-profile-avatar">{user.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" /> : initials || <UserRound aria-hidden="true" />}</span><span className="landing-profile-name">{(user.name || user.email).split(' ')[0]}</span><ChevronDown aria-hidden="true" />
+          </button>
+          {profileOpen && <div className="landing-profile-menu">
+            {user.role === 'CUSTOMER' && <><a href="/dashboard" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/dashboard') }}><CarFront aria-hidden="true" /> Customer dashboard</a><a href="/bookings" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/bookings') }}><CalendarDays aria-hidden="true" /> My bookings</a><a href="/notifications" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/notifications') }}><Bell aria-hidden="true" /> Notifications</a></>}
+            <a href="/account" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/account') }}><UserRound aria-hidden="true" /> My profile</a>
+            <button type="button" onClick={() => { closeMenu(); closeProfile(); onSwitchAccount?.() }}><ArrowLeftRight aria-hidden="true" /> Switch account</button>
+            <button type="button" onClick={() => { closeMenu(); closeProfile(); onLogout() }}><LogOut aria-hidden="true" /> Sign out</button>
+          </div>}
         </div>
-        <div className="landing-nav-actions">
-          {user ? (
-            <>
-              <a className="landing-button landing-button-shop" href={shopPath} onClick={(event) => { closeMenu(); navigate(event, shopPath) }}><Store aria-hidden="true" />{shopActionLabel}</a>
-              <div className="landing-profile">
-                <button className="landing-profile-trigger" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} aria-haspopup="true" onClick={() => setProfileOpen((open) => !open)}>
-                  <span className="landing-profile-avatar">{user.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" /> : initials || <UserRound aria-hidden="true" />}</span>
-                  <span className="landing-profile-name">{(user.name || user.email).split(' ')[0]}</span>
-                  <ChevronDown aria-hidden="true" />
-                </button>
-                {profileOpen && <div className="landing-profile-menu">
-                  {user.role === 'CUSTOMER' && <><a href="/dashboard" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/dashboard') }}><CarFront aria-hidden="true" /> Customer dashboard</a><a href="/bookings" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/bookings') }}><CalendarDays aria-hidden="true" /> My bookings</a><a href="/notifications" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/notifications') }}><Bell aria-hidden="true" /> Notifications</a></>}
-                  <a href="/account" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/account') }}><UserRound aria-hidden="true" /> My profile</a>
-                  <button type="button" onClick={() => { closeMenu(); closeProfile(); onLogout() }}><LogOut aria-hidden="true" /> Sign out</button>
-                </div>}
-              </div>
-            </>
-          ) : <>
-            <a className="landing-login-link" href="/signin" onClick={closeMenu}>Log in</a>
-            <a className="landing-button landing-button-light" href="/signup" onClick={closeMenu}>
-              Get started <ArrowUpRight aria-hidden="true" />
-            </a>
-          </>}
-        </div>
-      </nav>
-      {user && <NotificationBell accessToken={accessToken} role={user.role} navigate={navigate} onSelectNotification={onSelectNotification} />}
-    </header>
-  )
+      </> : <><a className="landing-login-link" href="/signin" onClick={(event) => { closeMenu(); navigate(event, '/signin') }}>Sign in</a><a className="landing-button landing-button-light" href="/signup" onClick={(event) => { closeMenu(); navigate(event, '/signup') }}>Get started <ArrowUpRight aria-hidden="true" /></a></>}</div>
+    </nav>
+    {user && <NotificationBell accessToken={accessToken} role={user.role} navigate={navigate} onSelectNotification={onSelectNotification} />}
+  </header>
 }
 
-function SectionHeading({ eyebrow, title, description, light = false }) {
-  return (
-    <div className={`landing-section-heading${light ? ' landing-section-heading-light' : ''}`}>
-      <span className="landing-eyebrow">{eyebrow}</span>
-      <h2>{title}</h2>
-      {description && <p>{description}</p>}
+function VehicleSearch({ onSearch }) {
+  const [category, setCategory] = useState('')
+  const [location, setLocation] = useState('')
+  const [startDate, setStartDate] = useState('')
+  const [endDate, setEndDate] = useState('')
+  const [error, setError] = useState('')
+
+  function submit(event) {
+    event.preventDefault()
+    if (startDate && endDate && endDate < startDate) {
+      setError('Return date must be on or after your pickup date.')
+      return
+    }
+    setError('')
+    onSearch({ category, location: location.trim(), startDate, endDate })
+  }
+
+  return <form className="hero-search" onSubmit={submit}>
+    <div className="hero-search-fields">
+      <label><span>Vehicle type</span><select value={category} onChange={(event) => setCategory(event.target.value)}><option value="">All vehicles</option><option value="motorcycle">Motorcycles</option><option value="scooter">Scooters</option><option value="car">Cars</option><option value="suv">SUVs</option><option value="van">Vans</option><option value="other">Other</option></select></label>
+      <label><span>Pickup location</span><span className="hero-search-input"><MapPin aria-hidden="true" /><input value={location} onChange={(event) => setLocation(event.target.value)} placeholder="City or rental shop" /></span></label>
+      <label><span>Pickup date</span><input type="date" min={currentDate} value={startDate} onChange={(event) => setStartDate(event.target.value)} /></label>
+      <label><span>Return date</span><input type="date" min={startDate || currentDate} value={endDate} onChange={(event) => setEndDate(event.target.value)} /></label>
     </div>
-  )
+    {error && <p className="hero-search-error" role="alert">{error}</p>}
+    <button className="landing-button landing-button-primary" type="submit"><Search aria-hidden="true" />Search vehicles</button>
+  </form>
 }
 
-function VehicleCard({ vehicle, index }) {
-  const [imageReady, setImageReady] = useState(false)
-  const [imageFailed, setImageFailed] = useState(false)
+function imageForCategory(vehicles, category) {
+  const match = vehicles.find((vehicle) => vehicle.category?.toLowerCase() === category && vehicle.images?.length)
+  return match?.images?.[0]?.image || ''
+}
 
-  return (
-    <motion.article
-      className="vehicle-card"
-      variants={reveal}
-      initial="hidden"
-      whileInView="visible"
-      viewport={{ once: true, amount: 0.2 }}
-      transition={{ duration: 0.48, delay: index * 0.08 }}
-      whileHover={{ y: -4 }}
-    >
-      <div className={`vehicle-card-image${imageReady ? ' vehicle-card-image-ready' : ''}`}>
-        {!imageReady && <div className="vehicle-image-skeleton" aria-hidden="true" />}
-        <img
-          src={imageFailed ? heroImage : vehicle.image}
-          alt={vehicle.alt}
-          loading="lazy"
-          decoding="async"
-          onLoad={() => setImageReady(true)}
-          onError={() => {
-            if (!imageFailed) {
-              setImageFailed(true)
-              return
-            }
-            setImageReady(true)
-          }}
-        />
-        <span className="vehicle-category">{vehicle.category}</span>
-        <span className="vehicle-sample-label">Sample</span>
+function CategoryFloatCards({ vehicles }) {
+  return <div className="hero-category-cards" aria-label="Vehicle categories">
+    {vehicleCategories.map(({ value, label, description, icon: Icon }, index) => {
+      const image = imageForCategory(vehicles, value)
+      return <motion.article className={`hero-category-card hero-category-card-${index + 1}`} key={value} initial="hidden" animate="visible" variants={reveal} transition={{ delay: .18 + index * .11, duration: .5 }}>
+        <div className="hero-category-thumb">{image ? <img src={image} alt="" /> : <Icon aria-hidden="true" />}</div><div><h3>{label}</h3><p>{description}</p></div><ArrowUpRight aria-hidden="true" className="hero-category-arrow" />
+      </motion.article>
+    })}
+  </div>
+}
+
+function HeroSection({ vehicles, loading, navigate }) {
+  const heroImage = vehicles.find((vehicle) => vehicle.images?.[0]?.image)?.images?.[0]?.image
+  return <section id="home" className="landing-hero">
+    <div className="landing-hero-inner">
+      <motion.div className="landing-hero-copy" initial="hidden" animate="visible" variants={reveal} transition={{ duration: .55 }}>
+        <span className="landing-hero-kicker"><span />Your journey, your choice</span>
+        <h1>Find the <em>right ride</em><br />for what’s next.</h1>
+        <p>Discover motorcycles, cars, and SUVs from trusted rental shops. Find the perfect vehicle for your next journey, whether it’s a city ride or a weekend escape.</p>
+        <a className="hero-explore-button" href="/vehicles" onClick={(event) => navigate(event, '/vehicles')}>Explore vehicles <ArrowRight aria-hidden="true" /></a>
+        <VehicleSearch onSearch={() => navigate(null, '/vehicles')} />
+        <div className="landing-hero-trust"><span className="trust-icon-stack"><i><ShieldCheck aria-hidden="true" /></i><i><UsersRound aria-hidden="true" /></i><i><Check aria-hidden="true" /></i></span><span>Discover vehicles from trusted rental partners.</span></div>
+      </motion.div>
+      <div className={`landing-hero-visual${heroImage ? ' landing-hero-visual-loaded' : ''}`}>
+        {heroImage ? <img className="landing-hero-photo" src={heroImage} alt="Vehicle available from a RideShareX rental partner" /> : <div className="landing-hero-photo-placeholder"><CarFront aria-hidden="true" /><span>Vehicles from approved rental shops</span></div>}
+        <div className="landing-hero-photo-wash" aria-hidden="true" />
+        <CategoryFloatCards vehicles={vehicles} />
       </div>
-      <div className="vehicle-card-body">
-        <div className="vehicle-card-title-row">
-          <div>
-            <h3>{vehicle.name}</h3>
-            <p className="vehicle-location"><MapPin aria-hidden="true" /> {vehicle.location}</p>
-          </div>
-          <p className="vehicle-rate"><strong>{vehicle.rate}</strong><span> / day</span></p>
-        </div>
-        <div className="vehicle-specs" aria-label="Vehicle details">
-          <span><UsersRound aria-hidden="true" /> {vehicle.seats}</span>
-          <span><Settings2 aria-hidden="true" /> {vehicle.transmission}</span>
-          <span><Fuel aria-hidden="true" /> {vehicle.fuel}</span>
-        </div>
-      </div>
-    </motion.article>
-  )
+    </div>
+    <div className="landing-hero-stats" aria-label="RideShareX marketplace information">
+      <Stat value={loading ? '—' : vehicles.length} label="Available vehicles" />
+      <Stat value={loading ? '—' : new Set(vehicles.map((vehicle) => vehicle.shop?.id).filter(Boolean)).size} label="Rental partners" />
+      <Stat value={loading ? '—' : new Set(vehicles.map((vehicle) => vehicle.category).filter(Boolean)).size} label="Vehicle categories" />
+      <Stat value={<span className="stat-word">Online</span>} label="Booking requests" />
+    </div>
+  </section>
 }
 
-function StepCard({ step }) {
-  return (
-    <motion.article
-      className="step-card"
-      variants={reveal}
-      initial="hidden"
-      whileInView="visible"
-      viewport={{ once: true, amount: 0.3 }}
-      transition={{ duration: 0.5, delay: Number(step.number) * 0.06 }}
-    >
-      <div className="step-card-top"><span>{step.number}</span><span className="step-icon">{step.icon}</span></div>
-      <h3>{step.title}</h3>
-      <p>{step.description}</p>
-    </motion.article>
-  )
+function Stat({ value, label }) {
+  return <div className="landing-stat"><strong>{value}</strong><span>{label}</span></div>
 }
 
-function LandingFooter() {
+function CategoryStoryCard({ category, vehicles }) {
+  const image = imageForCategory(vehicles, category.value) || vehicles.find((vehicle) => vehicle.images?.[0]?.image)?.images?.[0]?.image
+  const Icon = category.icon
+  return <a className="category-story-card" href="#featured" onClick={(event) => { event.preventDefault(); document.querySelector('#featured')?.scrollIntoView({ behavior: 'smooth' }) }}>
+    {image ? <img src={image} alt="" loading="lazy" /> : <div className="category-story-placeholder"><Icon aria-hidden="true" /></div>}
+    <span className="category-story-shade" />
+    <span className="category-story-icon"><Icon aria-hidden="true" /></span>
+    <span className="category-story-copy"><strong>{category.value === 'suv' ? 'Cars & SUVs' : category.label}</strong><small>{category.description}</small></span>
+  </a>
+}
+
+function WhyRideShareX({ vehicles }) {
+  return <section id="about" className="landing-section landing-about-section">
+    <div className="about-copy"><span className="landing-eyebrow">Why RideShareX</span><h2>Your Journey,<br /><em>Your Choice.</em></h2><p>We make vehicle rentals simple, convenient, and accessible. Discover the right vehicle for every journey and connect with trusted rental partners.</p>
+      <div className="about-actions"><a className="landing-button landing-button-primary" href="/vehicles">Explore vehicles <ArrowRight aria-hidden="true" /></a><a className="landing-text-link" href="#how-it-works">Learn more <ArrowDown aria-hidden="true" /></a></div>
+      <div className="about-trust-line"><ShieldCheck aria-hidden="true" /><span>Browse available listings from approved rental shops.</span></div>
+    </div>
+    <div className="category-story-grid">{vehicleCategories.map((category) => <CategoryStoryCard key={category.value} category={category} vehicles={vehicles} />)}</div>
+  </section>
+}
+
+function PartnerStrip({ partners }) {
+  if (!partners.length) return null
+  return <section className="partner-strip" aria-label="Rental partners"><span className="partner-strip-title">Our rental partners</span><div>{partners.slice(0, 5).map((partner) => <span className="partner-name" key={partner.id}><span aria-hidden="true">✳</span>{partner.name}</span>)}</div></section>
+}
+
+function HowItWorks() {
+  const steps = [
+    { icon: Search, title: 'Explore vehicles', text: 'Compare available rides from approved rental shops.' },
+    { icon: CalendarDays, title: 'Choose your dates', text: 'Pick a vehicle and check availability for your trip.' },
+    { icon: Check, title: 'Send a request', text: 'Track the rental shop’s response from your account.' },
+  ]
+  return <section id="how-it-works" className="landing-how-section"><div className="how-section-inner"><div className="how-section-heading"><span className="landing-eyebrow">A simpler way to get there</span><h2>From search to<br /><em>set for the road.</em></h2><p>Find a vehicle, send a booking request, and follow updates in one place.</p></div><div className="how-steps">{steps.map(({ icon: Icon, title, text }, index) => <motion.article className="how-step" key={title} variants={reveal} initial="hidden" whileInView="visible" viewport={{ once: true, amount: .3 }} transition={{ delay: index * .08 }}><span className="how-step-number">0{index + 1}</span><span className="how-step-icon"><Icon aria-hidden="true" /></span><h3>{title}</h3><p>{text}</p></motion.article>)}</div></div></section>
+}
+
+function LandingFooter({ navigate }) {
   const pageUrl = typeof window === 'undefined' ? '' : encodeURIComponent(window.location.href)
-  const shareText = encodeURIComponent('Discover RideShareX, a new way to explore your next ride.')
-
-  return (
-    <footer id="contact" className="landing-footer">
-      <div className="landing-footer-main">
-        <div className="landing-footer-brand-block">
-          <Brand />
-          <p>More ways to move, made for the journeys ahead.</p>
-        </div>
-        <div className="landing-footer-links">
-          <div>
-            <h3>Explore</h3>
-            <a href="#fleet">Explore rides</a>
-            <a href="#how-it-works">How it works</a>
-            <a href="#why-ridesharex">About us</a>
-          </div>
-          <div>
-            <h3>Account</h3>
-            <a href="/signin">Log in</a>
-            <a href="/signup">Get started</a>
-            <a href="mailto:hello@ridesharex.com">Contact RideShareX</a>
-          </div>
-        </div>
-        <div className="landing-footer-social">
-          <h3>Share the journey</h3>
-          <div>
-            <a href={`https://www.facebook.com/sharer/sharer.php?u=${pageUrl}`} target="_blank" rel="noreferrer" aria-label="Share RideShareX on Facebook"><Share2 aria-hidden="true" /></a>
-            <a href={`https://twitter.com/intent/tweet?url=${pageUrl}&text=${shareText}`} target="_blank" rel="noreferrer" aria-label="Share RideShareX on X"><ArrowUpRight aria-hidden="true" /></a>
-            <a href={`mailto:?subject=${encodeURIComponent('RideShareX')}&body=${shareText}%20${pageUrl}`} aria-label="Share RideShareX by email"><Mail aria-hidden="true" /></a>
-          </div>
-        </div>
-      </div>
-      <div className="landing-footer-bottom">
-        <span>© {currentYear} RideShareX</span>
-        <span>Built for the road ahead.</span>
-      </div>
-    </footer>
-  )
+  const shareText = encodeURIComponent('Find your next ride with RideShareX.')
+  return <footer className="landing-footer">
+    <div className="landing-footer-main">
+      <div className="landing-footer-brand-block"><Brand navigate={navigate} /><p>Making every journey easier with convenient vehicle rentals and trusted rental partners.</p></div>
+      <div className="landing-footer-column"><h3>Explore</h3><a href="#home">Home</a><a href="/vehicles">Vehicles</a><a href="/vehicles">Vehicle categories</a><a href="#how-it-works">How it works</a></div>
+      <div className="landing-footer-column"><h3>Partners</h3><a href="/shop">Become a partner</a><a href="/signin">Rental shop login</a><a href="/shop">Partner dashboard</a></div>
+      <div className="landing-footer-column"><h3>Support</h3><a href="mailto:hello@ridesharex.com">Contact us</a><a href="mailto:hello@ridesharex.com?subject=RideShareX%20support">Ask a question</a></div>
+      <div className="landing-footer-social"><h3>Share RideShareX</h3><div><a href={`https://www.facebook.com/sharer/sharer.php?u=${pageUrl}`} target="_blank" rel="noreferrer" aria-label="Share on Facebook"><UsersRound aria-hidden="true" /></a><a href={`https://twitter.com/intent/tweet?url=${pageUrl}&text=${shareText}`} target="_blank" rel="noreferrer" aria-label="Share on X"><ArrowUpRight aria-hidden="true" /></a><a href={`mailto:?subject=RideShareX&body=${shareText}%20${pageUrl}`} aria-label="Share by email"><Mail aria-hidden="true" /></a></div></div>
+    </div>
+    <div className="landing-footer-bottom"><span>© {currentYear} RideShareX</span><span>Find the right ride for what’s next.</span></div>
+  </footer>
 }
 
-export default function LandingPage({ user = null, accessToken, onLogout, navigate }) {
-  return (
-    <MotionConfig reducedMotion="user">
-      <main className="landing-page">
-        <section id="home" className="landing-hero">
-          <img className="landing-hero-image" src={heroImage} alt="A car and scooter on a scenic city road at sunset" fetchPriority="high" />
-          <div className="landing-hero-overlay" aria-hidden="true" />
-          <LandingNavigation user={user} accessToken={accessToken} onLogout={onLogout} navigate={navigate} />
-          <div className="landing-hero-content">
-            <motion.div initial="hidden" animate="visible" variants={reveal} transition={{ duration: 0.55 }}>
-              <span className="landing-hero-kicker"><span /> A better way to share the road</span>
-              <h1>Your next ride.<br /><em>Your kind of journey.</em></h1>
-              <p>Explore a sample fleet of cars and scooters shared by local owners. Find a ride that fits your plans and your pace.</p>
-              <div className="landing-hero-actions">
-                <a className="landing-button landing-button-accent" href="#fleet">Explore rides <ArrowRight aria-hidden="true" /></a>
-                <a className="landing-button landing-button-outline" href="#how-it-works">How it works <ArrowDown aria-hidden="true" /></a>
-              </div>
-            </motion.div>
-          </div>
-          <a className="landing-scroll-cue" href="#fleet"><span>Scroll to explore</span><ArrowDown aria-hidden="true" /></a>
-        </section>
+export default function LandingPage({ user = null, accessToken, onLogout, onSwitchAccount, navigate }) {
+  const [vehicles, setVehicles] = useState([])
+  const [loading, setLoading] = useState(true)
 
-        <section id="fleet" className="landing-section landing-fleet-section">
-          <div className="landing-section-topline"><span>THE SAMPLE FLEET</span><span>01 — 03</span></div>
-          <div className="landing-fleet-heading">
-            <SectionHeading
-              eyebrow="A RIDE FOR EVERY KIND OF DAY"
-              title={<>Find the right fit<br />for the road ahead.</>}
-              description="A few example listings to help you picture the RideShareX experience. Vehicle information and availability are samples for now."
-            />
-            <a className="landing-text-link" href="/vehicles" onClick={(event) => navigate(event, '/vehicles')}>Browse available vehicles <ArrowUpRight aria-hidden="true" /></a>
-          </div>
-          <div className="vehicle-grid">
-            {vehicles.map((vehicle, index) => <VehicleCard key={vehicle.name} vehicle={vehicle} index={index} />)}
-          </div>
-        </section>
+  useEffect(() => {
+    let active = true
+    fetch('/api/vehicles/')
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(data.detail || 'Available vehicles could not be loaded.')
+        return Array.isArray(data) ? data : data.results || []
+      })
+      .then((data) => { if (active) setVehicles(data) })
+      .catch(() => { if (active) setVehicles([]) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
 
-        <section id="how-it-works" className="landing-section landing-steps-section">
-          <div className="landing-section-topline"><span>THE PROCESS</span><span>02 — 03</span></div>
-          <SectionHeading
-            eyebrow="THREE SIMPLE STEPS"
-            title="Make the next trip yours."
-            description="Start with a profile, explore the options, and choose a ride that feels right for your plans."
-          />
-          <div className="steps-grid">
-            {steps.map((step) => <StepCard key={step.number} step={step} />)}
-          </div>
-        </section>
+  const partners = useMemo(() => [...new Map(vehicles.filter((vehicle) => vehicle.shop?.id).map((vehicle) => [vehicle.shop.id, { id: vehicle.shop.id, name: vehicle.shop.shop_name }])).values()], [vehicles])
 
-        <section id="why-ridesharex" className="landing-benefits-section">
-          <div className="landing-benefits-inner">
-            <div className="landing-benefits-intro">
-              <span className="landing-eyebrow">WHY RIDESHAREX</span>
-              <h2>Less searching.<br /><span>More going.</span></h2>
-              <p>RideShareX brings a range of local vehicle options into one clear place, so the first step of your journey feels easier.</p>
-              <a className="landing-button landing-button-accent" href="/signup">Get started <ArrowRight aria-hidden="true" /></a>
-            </div>
-            <div className="benefit-list">
-              {benefits.map((benefit) => (
-                <motion.article className="benefit-row" key={benefit.number} variants={reveal} initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.4 }} transition={{ duration: 0.45 }}>
-                  <span className="benefit-number">{benefit.number}</span>
-                  <span className="benefit-icon">{benefit.icon}</span>
-                  <div><h3>{benefit.title}</h3><p>{benefit.text}</p></div>
-                  <ArrowUpRight className="benefit-arrow" aria-hidden="true" />
-                </motion.article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="landing-testimonials-section">
-          <div className="landing-section-topline"><span>COMMUNITY NOTES</span><span>03 — 03</span></div>
-          <div className="landing-testimonials-heading">
-            <SectionHeading
-              eyebrow="SAMPLE CUSTOMER REVIEWS"
-              title="Good trips start with a good fit."
-              description="These illustrative quotes show how community feedback could appear as RideShareX grows."
-            />
-            <span className="testimonial-sample-note">Illustrative content</span>
-          </div>
-          <div className="testimonial-grid">
-            {testimonials.map((testimonial, index) => (
-              <motion.figure className="testimonial" key={testimonial.initials} variants={reveal} initial="hidden" whileInView="visible" viewport={{ once: true, amount: 0.3 }} transition={{ duration: 0.45, delay: index * 0.1 }}>
-                <div className="testimonial-stars" aria-label="Five out of five stars">★★★★★</div>
-                <blockquote>“{testimonial.quote}”</blockquote>
-                <figcaption><span className="testimonial-avatar">{testimonial.initials}</span><span><strong>{testimonial.name}</strong><small>{testimonial.detail} · sample review</small></span></figcaption>
-              </motion.figure>
-            ))}
-          </div>
-        </section>
-
-        <section className="landing-cta-section">
-          <div className="landing-cta-orbit" aria-hidden="true"><span /><span /><span /></div>
-          <div className="landing-cta-copy">
-            <span className="landing-eyebrow">READY WHEN YOU ARE</span>
-            <h2>Your next story<br />starts with a ride.</h2>
-            <p>Create a profile and explore the RideShareX sample fleet.</p>
-          </div>
-          <a className="landing-button landing-button-dark" href="/signup">Get started <ArrowUpRight aria-hidden="true" /></a>
-        </section>
-
-        <LandingFooter />
-      </main>
-    </MotionConfig>
-  )
+  return <MotionConfig reducedMotion="user"><main className="landing-page">
+    <LandingNavigation user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate} />
+    <HeroSection vehicles={vehicles} loading={loading} navigate={navigate} />
+    <WhyRideShareX vehicles={vehicles} />
+    <PartnerStrip partners={partners} />
+    <HowItWorks />
+    <LandingFooter navigate={navigate} />
+  </main></MotionConfig>
 }

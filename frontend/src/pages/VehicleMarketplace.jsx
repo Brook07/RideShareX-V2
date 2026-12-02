@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, ArrowRight, MapPin, Search } from 'lucide-react'
 import { LandingNavigation } from './LandingPage.jsx'
-import heroImage from '../assets/login_page_hero.webp'
 import './VehicleMarketplace.css'
 
-function MarketplaceLayout({ user, accessToken, onLogout, navigate, children }) {
-  return <div className="landing-page marketplace-shell"><LandingNavigation user={user} accessToken={accessToken} onLogout={onLogout} navigate={navigate} />{children}</div>
+function MarketplaceLayout({ user, accessToken, onLogout, onSwitchAccount, navigate, children }) {
+  return <div className="landing-page marketplace-shell"><LandingNavigation user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate} />{children}</div>
 }
 
 function money(value) {
@@ -25,7 +24,7 @@ function VehicleCard({ vehicle, navigate }) {
   </a>
 }
 
-function ListingPage({ user, accessToken, onLogout, navigate }) {
+function ListingPage({ user, accessToken, onLogout, onSwitchAccount, navigate }) {
   const [vehicles, setVehicles] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -79,17 +78,15 @@ function ListingPage({ user, accessToken, onLogout, navigate }) {
     }
   }
 
-  return <MarketplaceLayout user={user} accessToken={accessToken} onLogout={onLogout} navigate={navigate}><main className="vehicle-marketplace">
-    <section className="market-hero" style={{ backgroundImage: `linear-gradient(90deg, rgb(10 20 24 / 78%) 0%, rgb(10 20 24 / 53%) 55%, rgb(10 20 24 / 22%) 100%), url(${heroImage})` }}><p>THE RIDESHAREX FLEET</p><h1>Find the right ride<br />for the road ahead.</h1><span>Explore vehicles listed by approved rental shops.</span></section>
+  return <MarketplaceLayout user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate}><main className="vehicle-marketplace">
     <section className="market-results">
       <form className="market-filters" onSubmit={submitSearch}><label className="market-search"><Search aria-hidden="true" /><input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search vehicles or brands" aria-label="Search vehicles or brands" /></label><label className="market-category-select"><span className="visually-hidden">Filter by category</span><select value={category} onChange={selectCategory}><option value="">All vehicle types</option><option value="motorcycle">Motorcycles</option><option value="scooter">Scooters</option><option value="car">Cars</option><option value="suv">SUVs</option><option value="van">Vans</option><option value="other">Other</option></select></label><label className="market-price-filter"><span className="visually-hidden">Minimum price</span><input type="number" min="0" step="0.01" value={minimumPriceInput} onChange={(event) => setMinimumPriceInput(event.target.value)} placeholder="Min price" /></label><label className="market-price-filter"><span className="visually-hidden">Maximum price</span><input type="number" min="0" step="0.01" value={maximumPriceInput} onChange={(event) => setMaximumPriceInput(event.target.value)} placeholder="Max price" /></label><label className="market-available-filter"><input type="checkbox" checked={availableOnly} onChange={(event) => { setAvailableOnly(event.target.checked); setLoading(true); setError('') }} /> Available</label><button type="submit">Search</button></form>
       {loading ? <p className="market-state" role="status">Loading available vehicles…</p> : error ? <p className="market-state market-error" role="alert">{error}</p> : vehicles.length ? <><p className="market-count">{vehicles.length} {vehicles.length === 1 ? 'vehicle' : 'vehicles'} found</p><div className="market-vehicle-grid">{vehicles.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} navigate={navigate} />)}</div></> : <div className="market-empty"><h2>No vehicles found</h2><p>Try a different search or category.</p><button type="button" onClick={() => { setLoading(true); setError(''); setSearch(''); setSearchInput(''); setCategory(''); setMinimumPrice(''); setMaximumPrice(''); setMinimumPriceInput(''); setMaximumPriceInput(''); setAvailableOnly(false); setRefresh((current) => current + 1) }}>Clear filters</button></div>}
     </section>
-    <footer className="market-footer"><span>RideShareX</span><span>Vehicles listed by approved rental shops</span></footer>
   </main></MarketplaceLayout>
 }
 
-function DetailPage({ vehicleId, user, accessToken, onLogout, navigate }) {
+function DetailPage({ vehicleId, user, accessToken, onLogout, onSwitchAccount, navigate }) {
   const [vehicle, setVehicle] = useState(null)
   const [loadedVehicleId, setLoadedVehicleId] = useState(null)
   const [error, setError] = useState('')
@@ -133,8 +130,8 @@ function DetailPage({ vehicleId, user, accessToken, onLogout, navigate }) {
   }, [bookingFormOpen, bookingDates.starts_at, bookingDates.ends_at, accessToken, user?.role, vehicleId])
 
   const loading = loadedVehicleId !== vehicleId
-  if (loading) return <MarketplaceLayout user={user} accessToken={accessToken} onLogout={onLogout} navigate={navigate}><main className="vehicle-marketplace"><p className="market-state" role="status">Loading vehicle details…</p></main></MarketplaceLayout>
-  if (error || !vehicle) return <MarketplaceLayout user={user} accessToken={accessToken} onLogout={onLogout} navigate={navigate}><main className="vehicle-marketplace"><p className="market-state market-error" role="alert">{error || 'This vehicle is not available.'}</p><button className="market-back-button" type="button" onClick={(event) => navigate(event, '/vehicles')}><ArrowLeft aria-hidden="true" /> Back to vehicles</button></main></MarketplaceLayout>
+  if (loading) return <MarketplaceLayout user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate}><main className="vehicle-marketplace"><p className="market-state" role="status">Loading vehicle details…</p></main></MarketplaceLayout>
+  if (error || !vehicle) return <MarketplaceLayout user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate}><main className="vehicle-marketplace"><p className="market-state market-error" role="alert">{error || 'This vehicle is not available.'}</p><button className="market-back-button" type="button" onClick={(event) => navigate(event, '/vehicles')}><ArrowLeft aria-hidden="true" /> Back to vehicles</button></main></MarketplaceLayout>
 
   const mainImage = vehicle.images?.[selectedImage]
   const specifications = [
@@ -177,7 +174,7 @@ function DetailPage({ vehicleId, user, accessToken, onLogout, navigate }) {
     }
   }
 
-  return <MarketplaceLayout user={user} accessToken={accessToken} onLogout={onLogout} navigate={navigate}><main className="vehicle-marketplace">
+  return <MarketplaceLayout user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate}><main className="vehicle-marketplace">
     <section className="vehicle-detail">
       <button className="market-back-button" type="button" onClick={(event) => navigate(event, '/vehicles')}><ArrowLeft aria-hidden="true" /> All vehicles</button>
       <div className="vehicle-detail-grid">
@@ -190,8 +187,8 @@ function DetailPage({ vehicleId, user, accessToken, onLogout, navigate }) {
   </main></MarketplaceLayout>
 }
 
-export default function VehicleMarketplace({ vehicleId, user, accessToken, onLogout, navigate }) {
+export default function VehicleMarketplace({ vehicleId, user, accessToken, onLogout, onSwitchAccount, navigate }) {
   return vehicleId
-    ? <DetailPage key={vehicleId} vehicleId={vehicleId} user={user} accessToken={accessToken} onLogout={onLogout} navigate={navigate} />
-    : <ListingPage user={user} accessToken={accessToken} onLogout={onLogout} navigate={navigate} />
+    ? <DetailPage key={vehicleId} vehicleId={vehicleId} user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate} />
+    : <ListingPage user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate} />
 }

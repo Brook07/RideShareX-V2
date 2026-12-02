@@ -45,7 +45,7 @@ function ShopFields({ form, onChange }) {
   </div>
 }
 
-export default function ShopPortal({ user, accessToken, isAdmin = false, profileMode = false, onHome, onLogout, onUserUpdated, navigate }) {
+export default function ShopPortal({ user, accessToken, isAdmin = false, profileMode = false, onHome, onLogout, onUserUpdated, onSwitchAccount, navigate }) {
   const [shop, setShop] = useState(null)
   const [applications, setApplications] = useState([])
   const [form, setForm] = useState(emptyShop)
@@ -164,7 +164,7 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
   const canEdit = !approved || isEditing
 
   return <div className="landing-page shop-shell">
-    <LandingNavigation user={user} accessToken={accessToken} onLogout={onLogout} navigate={navigate} onSelectNotification={() => {
+    <LandingNavigation user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate} onSelectNotification={() => {
       if (profileMode) navigate(null, '/shop')
       else setDashboardView('bookings')
     }} />
