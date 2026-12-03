@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { MotionConfig, motion } from 'framer-motion'
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'framer-motion'
 import {
   ArrowDown, ArrowLeftRight, ArrowRight, ArrowUpRight, Bell, CalendarDays, CarFront,
   Check, ChevronDown, House, LogOut, Mail, MapPin, Menu,
@@ -54,20 +54,20 @@ export function LandingNavigation({ user, accessToken, onLogout, onSwitchAccount
       }}><item.icon aria-hidden="true" />{item.label}</a>)}</div>
       <div className="landing-nav-actions">{user ? <>
         <a className="landing-button landing-button-shop" href={shopPath} onClick={(event) => { closeMenu(); navigate(event, shopPath) }}><Store aria-hidden="true" />{shopActionLabel}</a>
-        <div className="landing-profile">
-          <button className="landing-profile-trigger" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} aria-haspopup="true" onClick={() => setProfileOpen((open) => !open)}>
-            <span className="landing-profile-avatar">{user.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" /> : initials || <UserRound aria-hidden="true" />}</span><span className="landing-profile-name">{(user.name || user.email).split(' ')[0]}</span><ChevronDown aria-hidden="true" />
-          </button>
-          {profileOpen && <div className="landing-profile-menu">
-            {user.role === 'CUSTOMER' && <><a href="/dashboard" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/dashboard') }}><CarFront aria-hidden="true" /> Customer dashboard</a><a href="/bookings" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/bookings') }}><CalendarDays aria-hidden="true" /> My bookings</a><a href="/notifications" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/notifications') }}><Bell aria-hidden="true" /> Notifications</a></>}
-            <a href="/account" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/account') }}><UserRound aria-hidden="true" /> My profile</a>
-            <button type="button" onClick={() => { closeMenu(); closeProfile(); onSwitchAccount?.() }}><ArrowLeftRight aria-hidden="true" /> Switch account</button>
-            <button type="button" onClick={() => { closeMenu(); closeProfile(); onLogout() }}><LogOut aria-hidden="true" /> Sign out</button>
-          </div>}
-        </div>
       </> : <><a className="landing-login-link" href="/signin" onClick={(event) => { closeMenu(); navigate(event, '/signin') }}>Sign in</a><a className="landing-button landing-button-light" href="/signup" onClick={(event) => { closeMenu(); navigate(event, '/signup') }}>Get started <ArrowUpRight aria-hidden="true" /></a></>}</div>
     </nav>
     {user && <NotificationBell accessToken={accessToken} role={user.role} navigate={navigate} onSelectNotification={onSelectNotification} />}
+    {user && <div className="landing-profile">
+      <button className="landing-profile-trigger" type="button" aria-label="Open profile menu" aria-expanded={profileOpen} aria-haspopup="true" onClick={() => setProfileOpen((open) => !open)}>
+        <span className="landing-profile-avatar">{user.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" /> : initials || <UserRound aria-hidden="true" />}</span><span className="landing-profile-name">{(user.name || user.email).split(' ')[0]}</span><ChevronDown aria-hidden="true" />
+      </button>
+      {profileOpen && <div className="landing-profile-menu">
+        {user.role === 'CUSTOMER' && <><a href="/dashboard" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/dashboard') }}><CarFront aria-hidden="true" /> Customer dashboard</a><a href="/bookings" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/bookings') }}><CalendarDays aria-hidden="true" /> My bookings</a><a href="/notifications" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/notifications') }}><Bell aria-hidden="true" /> Notifications</a></>}
+        <a href="/account" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/account') }}><UserRound aria-hidden="true" /> My profile</a>
+        <button type="button" onClick={() => { closeMenu(); closeProfile(); onSwitchAccount?.() }}><ArrowLeftRight aria-hidden="true" /> Switch account</button>
+        <button type="button" onClick={() => { closeMenu(); closeProfile(); onLogout() }}><LogOut aria-hidden="true" /> Sign out</button>
+      </div>}
+    </div>}
   </header>
 }
 
@@ -100,6 +100,37 @@ function VehicleSearch({ onSearch }) {
   </form>
 }
 
+const heroDemoSteps = [
+  { number: '01', title: 'Explore vehicles', description: 'Compare available rides from approved rental shops.' },
+  { number: '02', title: 'Choose your dates', description: 'Pick a vehicle and check availability for your trip.' },
+  { number: '03', title: 'Send a request', description: "Track the rental shop's response from your account." },
+]
+
+function HeroBookingDemo() {
+  const [activeStepIndex, setActiveStepIndex] = useState(0)
+  const [hovered, setHovered] = useState(false)
+  const reduceMotion = useReducedMotion()
+  const activeStep = heroDemoSteps[activeStepIndex]
+
+  useEffect(() => {
+    if (hovered || reduceMotion) return undefined
+    const timer = window.setTimeout(() => setActiveStepIndex((index) => (index + 1) % heroDemoSteps.length), 4000)
+    return () => window.clearTimeout(timer)
+  }, [activeStepIndex, hovered, reduceMotion])
+
+  return <div className="hero-demo-panel" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    <div className="hero-demo-intro"><span className="hero-demo-eyebrow">A SIMPLER WAY TO GET THERE</span><h2>From search to<br /><em>set for the road.</em></h2></div>
+    <div className="hero-demo-current" role="group" aria-roledescription="slide" aria-label={`Step ${activeStep.number}: ${activeStep.title}`}>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div className={`hero-demo-slide hero-demo-slide-text-only${activeStepIndex === 0 ? ' hero-demo-slide-featured' : ''}`} key={activeStep.number} initial={{ opacity: 0, x: reduceMotion ? 0 : 14 }} animate={{ opacity: 1, x: 0, transition: { duration: reduceMotion ? 0 : .35 } }} exit={{ opacity: 0, x: reduceMotion ? 0 : -10, transition: { duration: reduceMotion ? 0 : .2 } }}>
+          <div className="hero-demo-step-copy"><motion.span className="hero-demo-step-number" initial={{ opacity: 0, y: reduceMotion ? 0 : 7 }} animate={{ opacity: 1, y: 0, transition: { delay: reduceMotion ? 0 : .05 } }}>{activeStep.number}</motion.span><div><motion.h3 initial={{ opacity: 0, y: reduceMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0, transition: { delay: reduceMotion ? 0 : .1 } }}>{activeStep.title}</motion.h3><motion.p initial={{ opacity: 0, y: reduceMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0, transition: { delay: reduceMotion ? 0 : .17 } }}>{activeStep.description}</motion.p></div></div>
+        </motion.div>
+      </AnimatePresence>
+    </div>
+    <div className="hero-demo-indicators" role="group" aria-label="Select a booking process step">{heroDemoSteps.map((step, index) => <button className={`hero-demo-indicator${index === activeStepIndex ? ' hero-demo-indicator-active' : ''}`} key={step.number} type="button" aria-label={`Show step ${step.number}: ${step.title}`} aria-pressed={index === activeStepIndex} aria-current={index === activeStepIndex ? 'step' : undefined} onClick={() => setActiveStepIndex(index)}><span className="hero-demo-indicator-dot" /></button>)}</div>
+  </div>
+}
+
 function imageForCategory(vehicles, category) {
   const match = vehicles.find((vehicle) => vehicle.category?.toLowerCase() === category && vehicle.images?.length)
   return match?.images?.[0]?.image || ''
@@ -117,7 +148,6 @@ function CategoryFloatCards({ vehicles }) {
 }
 
 function HeroSection({ vehicles, loading, navigate }) {
-  const heroImage = vehicles.find((vehicle) => vehicle.images?.[0]?.image)?.images?.[0]?.image
   return <section id="home" className="landing-hero">
     <div className="landing-hero-inner">
       <motion.div className="landing-hero-copy" initial="hidden" animate="visible" variants={reveal} transition={{ duration: .55 }}>
@@ -128,11 +158,7 @@ function HeroSection({ vehicles, loading, navigate }) {
         <VehicleSearch onSearch={() => navigate(null, '/vehicles')} />
         <div className="landing-hero-trust"><span className="trust-icon-stack"><i><ShieldCheck aria-hidden="true" /></i><i><UsersRound aria-hidden="true" /></i><i><Check aria-hidden="true" /></i></span><span>Discover vehicles from trusted rental partners.</span></div>
       </motion.div>
-      <div className={`landing-hero-visual${heroImage ? ' landing-hero-visual-loaded' : ''}`}>
-        {heroImage ? <img className="landing-hero-photo" src={heroImage} alt="Vehicle available from a RideShareX rental partner" /> : <div className="landing-hero-photo-placeholder"><CarFront aria-hidden="true" /><span>Vehicles from approved rental shops</span></div>}
-        <div className="landing-hero-photo-wash" aria-hidden="true" />
-        <CategoryFloatCards vehicles={vehicles} />
-      </div>
+      <div className="landing-hero-visual"><HeroBookingDemo /></div>
     </div>
     <div className="landing-hero-stats" aria-label="RideShareX marketplace information">
       <Stat value={loading ? '—' : vehicles.length} label="Available vehicles" />
