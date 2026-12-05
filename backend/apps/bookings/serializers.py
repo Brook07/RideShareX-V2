@@ -30,15 +30,20 @@ class BookingSerializer(serializers.ModelSerializer):
     customer_email = serializers.EmailField(source='customer.email', read_only=True)
     can_cancel = serializers.SerializerMethodField()
     duration_units = serializers.SerializerMethodField()
+    payment_status = serializers.SerializerMethodField()
+    payment_reference = serializers.SerializerMethodField()
+    payment_amount = serializers.SerializerMethodField()
+    payment_verified_at = serializers.SerializerMethodField()
+    payment_can_start = serializers.SerializerMethodField()
     shop_name = serializers.CharField(source='vehicle.shop.shop_name', read_only=True)
 
     class Meta:
         model = Booking
         fields = (
             'id', 'vehicle', 'customer_name', 'customer_email', 'starts_at', 'ends_at',
-            'status', 'expires_at', 'quoted_price', 'customer_note',
+            'status', 'expires_at', 'payment_expires_at', 'quoted_price', 'customer_note',
             'owner_response_note', 'responded_at', 'cancelled_at', 'created_at', 'can_cancel',
-            'duration_units', 'shop_name',
+            'duration_units', 'shop_name', 'payment_status', 'payment_reference', 'payment_amount', 'payment_verified_at', 'payment_can_start',
         )
         read_only_fields = fields
 
@@ -47,7 +52,31 @@ class BookingSerializer(serializers.ModelSerializer):
 
     def get_can_cancel(self, booking):
         return (
-            booking.status in (Booking.Status.PENDING, Booking.Status.CONFIRMED)
+            booking.status in (Booking.Status.PENDING, Booking.Status.APPROVED, Booking.Status.CONFIRMED)
+            and booking.starts_at > timezone.now()
+        )
+
+    def get_payment_status(self, booking):
+        payment = next(iter(booking.payments.all()), None)
+        return payment.status if payment else None
+
+    def get_payment_reference(self, booking):
+        payment = next(iter(booking.payments.all()), None)
+        return payment.gateway_reference if payment else None
+
+    def get_payment_amount(self, booking):
+        payment = next(iter(booking.payments.all()), None)
+        return str(payment.amount) if payment else None
+
+    def get_payment_verified_at(self, booking):
+        payment = next(iter(booking.payments.all()), None)
+        return payment.verified_at if payment else None
+
+    def get_payment_can_start(self, booking):
+        return (
+            booking.status == Booking.Status.APPROVED
+            and booking.payment_expires_at is not None
+            and booking.payment_expires_at > timezone.now()
             and booking.starts_at > timezone.now()
         )
 

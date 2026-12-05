@@ -14,8 +14,24 @@ RideShareX V2 is a Django and React vehicle-rental marketplace. These documents 
    - [Phase 4: Shop approval and vehicle marketplace](PHASE-04-shop-approval-and-vehicle-marketplace.md)
    - [Phase 5: Booking and shop-owner operations](PHASE-05-booking-and-shop-owner-operations.md)
    - [Phase 6: Notifications and account switching](PHASE-06-notifications-and-account-switching.md)
+   - [Phase 7: Payment foundation and booking lifecycle](PHASE-07-PAYMENT-FOUNDATION-AND-BOOKING-LIFECYCLE.md)
+   - [Phase 8: eSewa checkout and verification](PHASE-08-ESEWA-CHECKOUT-AND-VERIFICATION.md)
 3. [Google authentication and Gmail OTP](01_GOOGLE_AUTHENTICATION_AND_GMAIL_OTP.md) for the current authentication flow and configuration details.
 4. The [root README](../README.md) for current features and local setup.
+
+## Integration Plans
+
+- [eSewa ePay sandbox implementation specification](ESEWA-EPAY-SANDBOX-INTEGRATION-PLAN.md) for the integration design and security requirements.
+- [Phase 7 payment foundation and booking lifecycle report](PHASE-07-PAYMENT-FOUNDATION-AND-BOOKING-LIFECYCLE.md) for the payment foundation and booking-lifecycle implementation.
+- [Phase 8 payment integration report](PHASE-08-ESEWA-CHECKOUT-AND-VERIFICATION.md) for the current checkout and verification implementation and its test limitations.
+
+## eSewa Payment Phases
+
+- [Phase 1 — Payment foundation](ESEWA-PHASE-01-PAYMENT-FOUNDATION.md)
+- [Phase 2 — Booking lifecycle](ESEWA-PHASE-02-BOOKING-LIFECYCLE.md)
+- [Phase 3 — Django integration](ESEWA-PHASE-03-DJANGO-INTEGRATION.md)
+- [Phase 4 — Customer and owner UI](ESEWA-PHASE-04-CUSTOMER-OWNER-UI.md)
+- [Phase 5 — QA, security, and documentation](ESEWA-PHASE-05-QA-SECURITY-DOCUMENTATION.md)
 
 ## Evidence Note
 

@@ -5,6 +5,7 @@ from django.db import models
 class Booking(models.Model):
     class Status(models.TextChoices):
         PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved; awaiting payment'
         CONFIRMED = 'confirmed', 'Confirmed'
         ONGOING = 'ongoing', 'Ongoing'
         REJECTED = 'rejected', 'Rejected'
@@ -26,6 +27,7 @@ class Booking(models.Model):
     ends_at = models.DateTimeField(db_index=True)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.PENDING, db_index=True)
     expires_at = models.DateTimeField(db_index=True)
+    payment_expires_at = models.DateTimeField(null=True, blank=True, db_index=True)
     quoted_price = models.DecimalField(max_digits=10, decimal_places=2)
     customer_note = models.CharField(max_length=500, blank=True)
     owner_response_note = models.CharField(max_length=500, blank=True)
@@ -48,10 +50,12 @@ class Booking(models.Model):
 class BookingNotification(models.Model):
     class Event(models.TextChoices):
         REQUESTED = 'requested', 'Booking requested'
+        APPROVED = 'approved', 'Booking approved; payment required'
         CONFIRMED = 'confirmed', 'Booking confirmed'
         REJECTED = 'rejected', 'Booking rejected'
         CANCELLED = 'cancelled', 'Booking cancelled'
         COMPLETED = 'completed', 'Rental completed'
+        PAYMENT_EXPIRED = 'payment_expired', 'Payment window expired'
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='booking_notifications')
     booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name='notifications')

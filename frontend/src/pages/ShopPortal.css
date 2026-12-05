@@ -216,7 +216,7 @@
 .owner-booking-refresh { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid #d9e0d9; border-radius: 50%; color: #31594e; background: #fff; cursor: pointer; }
 .owner-booking-refresh:hover { background: #edf3ed; }
 .owner-booking-refresh svg { width: 17px; height: 17px; }
-.owner-booking-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 32px; }
+.owner-booking-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 32px; }
 .owner-booking-stats article { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 14px; border: 1px solid #e3e8e1; border-radius: 10px; background: #fffefa; }
 .owner-booking-stats article > span { display: grid; flex: 0 0 36px; width: 36px; height: 36px; place-items: center; border-radius: 11px; color: #31594e; background: #eaf1e8; }
 .owner-booking-stats article > span svg { width: 17px; height: 17px; }
@@ -236,6 +236,7 @@
 .owner-booking-photo > svg { width: 35px; height: 35px; }
 .owner-booking-status { position: absolute; top: 9px; left: 9px; padding: 5px 8px; border-radius: 20px; color: #31594e; background: #edf4ed; font-size: 9px; font-weight: 700; text-transform: capitalize; }
 .owner-booking-status-pending { color: #745921; background: #f8edcf; }
+.owner-booking-status-approved { color: #745921; background: #f8edcf; }
 .owner-booking-status-rejected, .owner-booking-status-cancelled { color: #8f493e; background: #f9e9e4; }
 .owner-booking-status-expired { color: #626d66; background: #e9ece8; }
 .owner-booking-body { min-width: 0; padding: 14px 16px; }
@@ -302,3 +303,5 @@
 @media (prefers-reduced-motion: reduce) {
   .vehicle-manager *, .vehicle-manager *::before, .vehicle-manager *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+@media (max-width: 760px) { .owner-booking-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

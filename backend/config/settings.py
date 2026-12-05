@@ -12,14 +12,17 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 import os
 from datetime import timedelta
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+process_environment = os.environ.copy()
 load_dotenv(BASE_DIR / '.env')
 load_dotenv(BASE_DIR / '.env.local', override=True)
+os.environ.update(process_environment)
 
 
 # Quick-start development settings - unsuitable for production
@@ -30,6 +33,8 @@ SECRET_KEY = os.getenv('DJANGO_SECRET_KEY') or os.getenv('SECRET_KEY') or 'djang
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv('DEBUG', 'True').lower() in ('true', '1', 'yes')
+if not DEBUG and SECRET_KEY == 'django-insecure-development-only':
+    raise ImproperlyConfigured('Set DJANGO_SECRET_KEY before running with DEBUG disabled.')
 
 ALLOWED_HOSTS = [
     host.strip()
@@ -124,6 +129,7 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         'anon': '100/hour',
         'user': '1000/day',
+        'payment_verify': '12/hour',
     },
 }
 
@@ -134,6 +140,13 @@ CORS_ALLOWED_ORIGINS = [
 ]
 CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS
 GOOGLE_OAUTH_CLIENT_ID = os.getenv('GOOGLE_OAUTH_CLIENT_ID') or os.getenv('GOOGLE_CLIENT_ID', '')
+ESEWA_PRODUCT_CODE = os.getenv('ESEWA_PRODUCT_CODE', 'EPAYTEST')
+ESEWA_SECRET_KEY = os.getenv('ESEWA_SECRET_KEY', '')
+ESEWA_FORM_URL = os.getenv('ESEWA_FORM_URL', 'https://rc-epay.esewa.com.np/api/epay/main/v2/form')
+ESEWA_STATUS_URL = os.getenv('ESEWA_STATUS_URL', 'https://rc.esewa.com.np/api/epay/transaction/status/')
+ESEWA_STATUS_TIMEOUT = float(os.getenv('ESEWA_STATUS_TIMEOUT', '10'))
+BACKEND_PUBLIC_URL = os.getenv('BACKEND_PUBLIC_URL', 'http://localhost:8000')
+FRONTEND_BASE_URL = os.getenv('FRONTEND_BASE_URL', 'http://localhost:5173')
 
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=10),
