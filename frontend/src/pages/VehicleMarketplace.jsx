@@ -11,6 +11,9 @@ function money(value) {
   return `NPR ${new Intl.NumberFormat('en-NP', { maximumFractionDigits: 2 }).format(Number(value || 0))}`
 }
 
+const MAX_DAILY_PRICE = 50000
+const PRICE_STEP = 500
+
 function localDateTime(value) {
   const local = new Date(value.getTime() - value.getTimezoneOffset() * 60000)
   return local.toISOString().slice(0, 16)
@@ -31,11 +34,13 @@ function ListingPage({ user, accessToken, onLogout, onSwitchAccount, navigate })
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('')
-  const [minimumPriceInput, setMinimumPriceInput] = useState('')
-  const [maximumPriceInput, setMaximumPriceInput] = useState('')
+  const [categoryInput, setCategoryInput] = useState('')
+  const [minimumPriceInput, setMinimumPriceInput] = useState(0)
+  const [maximumPriceInput, setMaximumPriceInput] = useState(MAX_DAILY_PRICE)
   const [minimumPrice, setMinimumPrice] = useState('')
   const [maximumPrice, setMaximumPrice] = useState('')
   const [availableOnly, setAvailableOnly] = useState(false)
+  const [availableOnlyInput, setAvailableOnlyInput] = useState(false)
   const [refresh, setRefresh] = useState(0)
 
   useEffect(() => {
@@ -64,24 +69,57 @@ function ListingPage({ user, accessToken, onLogout, onSwitchAccount, navigate })
     setLoading(true)
     setError('')
     setSearch(nextSearch)
-    setMinimumPrice(minimumPriceInput)
-    setMaximumPrice(maximumPriceInput)
+    setCategory(categoryInput)
+    setMinimumPrice(minimumPriceInput ? String(minimumPriceInput) : '')
+    setMaximumPrice(maximumPriceInput < MAX_DAILY_PRICE ? String(maximumPriceInput) : '')
+    setAvailableOnly(availableOnlyInput)
     setRefresh((current) => current + 1)
   }
 
-  function selectCategory(event) {
-    const nextCategory = event.target.value
-    if (nextCategory !== category) {
-      setLoading(true)
-      setError('')
-      setCategory(nextCategory)
-    }
+  function resetFilters() {
+    setLoading(true)
+    setError('')
+    setSearchInput('')
+    setSearch('')
+    setCategoryInput('')
+    setCategory('')
+    setMinimumPriceInput(0)
+    setMaximumPriceInput(MAX_DAILY_PRICE)
+    setMinimumPrice('')
+    setMaximumPrice('')
+    setAvailableOnlyInput(false)
+    setAvailableOnly(false)
+    setRefresh((current) => current + 1)
   }
+
+  const hasSelectedFilters = Boolean(searchInput.trim() || categoryInput || minimumPriceInput > 0 || maximumPriceInput < MAX_DAILY_PRICE || availableOnlyInput)
 
   return <MarketplaceLayout user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate}><main className="vehicle-marketplace">
     <section className="market-results">
-      <form className="market-filters" onSubmit={submitSearch}><label className="market-search"><Search aria-hidden="true" /><input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Search vehicles or brands" aria-label="Search vehicles or brands" /></label><label className="market-category-select"><span className="visually-hidden">Filter by category</span><select value={category} onChange={selectCategory}><option value="">All vehicle types</option><option value="motorcycle">Motorcycles</option><option value="scooter">Scooters</option><option value="car">Cars</option><option value="suv">SUVs</option><option value="van">Vans</option><option value="other">Other</option></select></label><label className="market-price-filter"><span className="visually-hidden">Minimum price</span><input type="number" min="0" step="0.01" value={minimumPriceInput} onChange={(event) => setMinimumPriceInput(event.target.value)} placeholder="Min price" /></label><label className="market-price-filter"><span className="visually-hidden">Maximum price</span><input type="number" min="0" step="0.01" value={maximumPriceInput} onChange={(event) => setMaximumPriceInput(event.target.value)} placeholder="Max price" /></label><label className="market-available-filter"><input type="checkbox" checked={availableOnly} onChange={(event) => { setAvailableOnly(event.target.checked); setLoading(true); setError('') }} /> Available</label><button type="submit">Search</button></form>
-      {loading ? <p className="market-state" role="status">Loading available vehicles…</p> : error ? <p className="market-state market-error" role="alert">{error}</p> : vehicles.length ? <><p className="market-count">{vehicles.length} {vehicles.length === 1 ? 'vehicle' : 'vehicles'} found</p><div className="market-vehicle-grid">{vehicles.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} navigate={navigate} />)}</div></> : <div className="market-empty"><h2>No vehicles found</h2><p>Try a different search or category.</p><button type="button" onClick={() => { setLoading(true); setError(''); setSearch(''); setSearchInput(''); setCategory(''); setMinimumPrice(''); setMaximumPrice(''); setMinimumPriceInput(''); setMaximumPriceInput(''); setAvailableOnly(false); setRefresh((current) => current + 1) }}>Clear filters</button></div>}
+      <form className="market-filters" onSubmit={submitSearch}>
+        <label className="market-category-select">
+          <span>Vehicle type</span>
+          <select value={categoryInput} onChange={(event) => setCategoryInput(event.target.value)}><option value="">All vehicle types</option><option value="motorcycle">Motorcycles</option><option value="scooter">Scooters</option><option value="car">Cars</option><option value="suv">SUVs</option><option value="van">Vans</option><option value="other">Other</option></select>
+        </label>
+        <div className="market-price-range">
+          <div className="market-price-range-heading"><span>Daily price</span><strong>{minimumPriceInput ? money(minimumPriceInput) : 'Any'} – {maximumPriceInput < MAX_DAILY_PRICE ? money(maximumPriceInput) : 'Any'}</strong></div>
+          <div className="market-price-slider" style={{ '--minimum-position': `${minimumPriceInput / MAX_DAILY_PRICE * 100}%`, '--maximum-position': `${maximumPriceInput / MAX_DAILY_PRICE * 100}%` }}>
+            <span className="market-price-slider-track" aria-hidden="true" />
+            <input className="market-price-slider-min" type="range" min="0" max={MAX_DAILY_PRICE} step={PRICE_STEP} value={minimumPriceInput} aria-label="Minimum daily price" onChange={(event) => setMinimumPriceInput(Math.min(Number(event.target.value), maximumPriceInput - PRICE_STEP))} />
+            <input className="market-price-slider-max" type="range" min="0" max={MAX_DAILY_PRICE} step={PRICE_STEP} value={maximumPriceInput} aria-label="Maximum daily price" onChange={(event) => setMaximumPriceInput(Math.max(Number(event.target.value), minimumPriceInput + PRICE_STEP))} />
+          </div>
+        </div>
+        <div className="market-filter-actions">
+          <label className="market-available-filter"><input type="checkbox" checked={availableOnlyInput} onChange={(event) => setAvailableOnlyInput(event.target.checked)} /> Available only</label>
+          {hasSelectedFilters && <button className="market-reset-button" type="button" onClick={resetFilters}>Clear filters</button>}
+        </div>
+        <label className="market-search">
+          <span>Search vehicles</span>
+          <span className="market-search-field"><Search aria-hidden="true" /><input value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Make, model or brand" /></span>
+        </label>
+        <button className="market-submit-button" type="submit"><Search aria-hidden="true" />Search</button>
+      </form>
+      {loading ? <p className="market-state" role="status">Loading available vehicles…</p> : error ? <p className="market-state market-error" role="alert">{error}</p> : vehicles.length ? <><p className="market-count">{vehicles.length} {vehicles.length === 1 ? 'vehicle' : 'vehicles'} found</p><div className="market-vehicle-grid">{vehicles.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} navigate={navigate} />)}</div></> : <div className="market-empty"><h2>No vehicles found</h2><p>Try a different search or category.</p><button type="button" onClick={resetFilters}>Clear filters</button></div>}
     </section>
   </main></MarketplaceLayout>
 }

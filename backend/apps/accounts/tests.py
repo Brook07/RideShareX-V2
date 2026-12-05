@@ -61,6 +61,22 @@ class AccountAuthTests(APITestCase):
 		self.assertTrue(user.is_verified)
 		self.assertTrue(response.cookies['ridesharex_refresh']['httponly'])
 
+	def test_registration_cooldown_does_not_replace_pending_credentials(self):
+		pending = self.register()
+		challenge = GoogleRegistrationChallenge.objects.get(pk=pending.data['challenge_id'])
+		original_password_hash = challenge.password_hash
+		response = self.client.post('/api/auth/register/', {
+			'name': 'Different Person',
+			'email': 'RIDER@example.com',
+			'password': 'AttackerChanged!927',
+		}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_202_ACCEPTED)
+		challenge.refresh_from_db()
+		self.assertEqual(challenge.name, 'Taylor Morgan')
+		self.assertEqual(challenge.password_hash, original_password_hash)
+		self.assertTrue(check_password(self.password, challenge.password_hash))
+
 	def test_registration_does_not_create_user_for_invalid_otp(self):
 		pending = self.register()
 		response = self.client.post('/api/auth/register/verify/', {

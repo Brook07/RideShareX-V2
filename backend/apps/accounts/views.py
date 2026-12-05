@@ -288,9 +288,6 @@ class RegisterView(APIView):
 			if reset_otp_window_if_expired(challenge, now):
 				challenge.save(update_fields=['window_started_at', 'send_count', 'attempts', 'last_sent_at'])
 			elif challenge.last_sent_at:
-				challenge.name = name
-				challenge.password_hash = make_password(password)
-				challenge.save(update_fields=['name', 'password_hash'])
 				return google_registration_response(challenge, now)
 		else:
 			challenge = GoogleRegistrationChallenge.objects.create(
