@@ -14,10 +14,12 @@ def notify_booking(booking, event, recipients):
     """Create one in-app notification and queue best-effort email per recipient."""
     labels = {
         BookingNotification.Event.REQUESTED: ('New booking request', 'A customer requested this vehicle.'),
+        BookingNotification.Event.APPROVED: ('Booking approved; payment required', 'The rental shop approved your booking. Complete payment before the payment deadline.'),
         BookingNotification.Event.CONFIRMED: ('Booking confirmed', 'Your booking has been confirmed.'),
         BookingNotification.Event.REJECTED: ('Booking declined', 'The rental shop declined your request.'),
         BookingNotification.Event.CANCELLED: ('Booking cancelled', 'This booking was cancelled.'),
         BookingNotification.Event.COMPLETED: ('Rental completed', 'This rental is complete.'),
+        BookingNotification.Event.PAYMENT_EXPIRED: ('Payment window expired', 'The approved booking expired because payment was not completed in time.'),
     }
     title, message = labels[event]
     targets = []

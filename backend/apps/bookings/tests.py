@@ -1,5 +1,6 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core import mail
@@ -7,12 +8,16 @@ from django.test import TestCase
 from django.test.utils import override_settings
 from django.utils import timezone
 from rest_framework import status
+from rest_framework.exceptions import ValidationError
 from rest_framework.test import APIClient
 
 from apps.accounts.models import RentalShop
+from apps.payments.models import Payment
 from apps.vehicles.models import Vehicle
 
 from .models import Booking, BookingNotification
+from .services import confirm_booking_after_payment
+from .views import refresh_booking_statuses
 
 User = get_user_model()
 
@@ -71,6 +76,25 @@ class BookingApiTests(TestCase):
     def authenticate(self, user):
         self.client.force_authenticate(user=user)
 
+    def create_approved_booking(self):
+        self.authenticate(self.customer)
+        created = self.client.post('/api/bookings/', self.request_data(), format='json')
+        self.assertEqual(created.status_code, status.HTTP_201_CREATED, created.data)
+        self.authenticate(self.owner)
+        approved = self.client.post(f"/api/bookings/{created.data['id']}/accept/", {}, format='json')
+        self.assertEqual(approved.status_code, status.HTTP_200_OK, approved.data)
+        return Booking.objects.get(pk=approved.data['id'])
+
+    def create_payment(self, booking, **overrides):
+        values = {
+            'booking': booking,
+            'transaction_uuid': uuid4().hex,
+            'amount': booking.quoted_price,
+            'expires_at': timezone.now() + timedelta(minutes=15),
+        }
+        values.update(overrides)
+        return Payment.objects.create(**values)
+
     def test_customer_can_create_and_cancel_booking_request(self):
         self.authenticate(self.customer)
         response = self.client.post('/api/bookings/', self.request_data(), format='json')
@@ -102,14 +126,111 @@ class BookingApiTests(TestCase):
         self.assertEqual(len(listed.data), 1)
         accepted = self.client.post(f"/api/bookings/{created.data['id']}/accept/", {}, format='json')
         self.assertEqual(accepted.status_code, status.HTTP_200_OK, accepted.data)
-        self.assertEqual(accepted.data['status'], Booking.Status.CONFIRMED)
+        self.assertEqual(accepted.data['status'], Booking.Status.APPROVED)
+        self.assertAlmostEqual(
+            (timezone.datetime.fromisoformat(accepted.data['payment_expires_at']) - timezone.now()).total_seconds(),
+            900,
+            delta=2,
+        )
+        self.vehicle.refresh_from_db()
+        self.assertTrue(self.vehicle.is_available)
+
+    def test_approved_booking_blocks_an_overlapping_request(self):
+        self.create_approved_booking()
+
+        self.authenticate(self.customer)
+        overlapping = self.client.post('/api/bookings/', self.request_data(), format='json')
+
+        self.assertEqual(overlapping.status_code, status.HTTP_409_CONFLICT)
+
+    def test_only_verified_successful_matching_payment_confirms_approved_booking_once(self):
+        booking = self.create_approved_booking()
+        payment = self.create_payment(booking)
+
+        with self.assertRaises(ValidationError):
+            confirm_booking_after_payment(payment.pk)
+
+        payment.status = Payment.Status.SUCCESS
+        payment.verified_at = timezone.now()
+        payment.amount = booking.quoted_price + 1
+        payment.save(update_fields=['status', 'verified_at', 'amount', 'updated_at'])
+        with self.assertRaises(ValidationError):
+            confirm_booking_after_payment(payment.pk)
+        booking.refresh_from_db()
+        self.assertEqual(booking.status, Booking.Status.APPROVED)
+
+        payment.amount = booking.quoted_price
+        payment.save(update_fields=['amount', 'updated_at'])
+        confirmed = confirm_booking_after_payment(payment.pk)
+        repeated = confirm_booking_after_payment(payment.pk)
+        self.assertEqual(confirmed.status, Booking.Status.CONFIRMED)
+        self.assertEqual(repeated.status, Booking.Status.CONFIRMED)
+        self.assertEqual(BookingNotification.objects.filter(
+            booking=booking,
+            user=self.customer,
+            event=BookingNotification.Event.CONFIRMED,
+        ).count(), 1)
         self.vehicle.refresh_from_db()
         self.assertFalse(self.vehicle.is_available)
-        marketplace = self.client.get('/api/vehicles/')
-        self.assertNotIn(self.vehicle.pk, [item['id'] for item in marketplace.data])
+
+    def test_expired_approval_expires_active_payment_and_releases_dates_once(self):
+        booking = self.create_approved_booking()
+        payment = self.create_payment(booking, status=Payment.Status.VERIFICATION_REQUIRED)
+        booking.payment_expires_at = timezone.now() - timedelta(seconds=1)
+        booking.save(update_fields=['payment_expires_at'])
+
+        refresh_booking_statuses(self.vehicle.pk)
+        refresh_booking_statuses(self.vehicle.pk)
+        booking.refresh_from_db()
+        payment.refresh_from_db()
+
+        self.assertEqual(booking.status, Booking.Status.EXPIRED)
+        self.assertEqual(payment.status, Payment.Status.EXPIRED)
+        self.assertEqual(BookingNotification.objects.filter(
+            booking=booking,
+            user=self.customer,
+            event=BookingNotification.Event.PAYMENT_EXPIRED,
+        ).count(), 1)
         self.authenticate(self.customer)
-        cancelled = self.client.post(f"/api/bookings/{created.data['id']}/cancel/", {}, format='json')
+        replacement = self.client.post('/api/bookings/', self.request_data(), format='json')
+        self.assertEqual(replacement.status_code, status.HTTP_201_CREATED, replacement.data)
+
+    def test_cancelled_booking_cannot_be_confirmed_and_successful_payment_is_preserved(self):
+        booking = self.create_approved_booking()
+        payment = self.create_payment(
+            booking,
+            status=Payment.Status.SUCCESS,
+            verified_at=timezone.now(),
+        )
+        self.authenticate(self.customer)
+        cancelled = self.client.post(f'/api/bookings/{booking.pk}/cancel/', {}, format='json')
         self.assertEqual(cancelled.status_code, status.HTTP_200_OK)
+
+        with self.assertRaises(ValidationError):
+            confirm_booking_after_payment(payment.pk)
+        booking.refresh_from_db()
+        payment.refresh_from_db()
+        self.assertEqual(booking.status, Booking.Status.CANCELLED)
+        self.assertEqual(payment.status, Payment.Status.SUCCESS)
+        marketplace = self.client.get('/api/vehicles/')
+        self.assertIn(self.vehicle.pk, [item['id'] for item in marketplace.data])
+
+    def test_confirmed_booking_can_be_cancelled_without_automatic_refund(self):
+        booking = self.create_approved_booking()
+        payment = self.create_payment(
+            booking,
+            status=Payment.Status.SUCCESS,
+            verified_at=timezone.now(),
+        )
+        confirm_booking_after_payment(payment.pk)
+
+        self.authenticate(self.customer)
+        cancelled = self.client.post(f'/api/bookings/{booking.pk}/cancel/', {}, format='json')
+        self.assertEqual(cancelled.status_code, status.HTTP_200_OK)
+        booking.refresh_from_db()
+        payment.refresh_from_db()
+        self.assertEqual(booking.status, Booking.Status.CANCELLED)
+        self.assertEqual(payment.status, Payment.Status.SUCCESS)
         self.vehicle.refresh_from_db()
         self.assertTrue(self.vehicle.is_available)
 

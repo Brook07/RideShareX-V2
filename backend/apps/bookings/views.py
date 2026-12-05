@@ -2,6 +2,7 @@ from decimal import Decimal, ROUND_CEILING
 from datetime import timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -18,9 +19,11 @@ from apps.vehicles.models import Vehicle
 from .models import Booking, BookingNotification
 from .notifications import notify_booking
 from .serializers import BookingCreateSerializer, BookingNotificationSerializer, BookingSerializer
+from .services import sync_vehicle_availability
 
 BOOKING_REQUEST_TTL = timedelta(minutes=5)
-BLOCKING_STATUSES = (Booking.Status.PENDING, Booking.Status.CONFIRMED, Booking.Status.ONGOING)
+PAYMENT_WINDOW = timedelta(minutes=15)
+BLOCKING_STATUSES = (Booking.Status.PENDING, Booking.Status.APPROVED, Booking.Status.CONFIRMED, Booking.Status.ONGOING)
 
 
 class BookingConflict(APIException):
@@ -32,14 +35,44 @@ class BookingConflict(APIException):
 def refresh_booking_statuses(vehicle_id=None):
     now = timezone.now()
     pending = Booking.objects.filter(status=Booking.Status.PENDING, expires_at__lte=now)
+    approved = Booking.objects.filter(status=Booking.Status.APPROVED).filter(
+        Q(payment_expires_at__lte=now) | Q(starts_at__lte=now)
+    )
     completed = Booking.objects.filter(status=Booking.Status.CONFIRMED, ends_at__lte=now)
     ongoing = Booking.objects.filter(status=Booking.Status.CONFIRMED, starts_at__lte=now, ends_at__gt=now)
     if vehicle_id is not None:
         pending = pending.filter(vehicle_id=vehicle_id)
+        approved = approved.filter(vehicle_id=vehicle_id)
         completed = completed.filter(vehicle_id=vehicle_id)
         ongoing = ongoing.filter(vehicle_id=vehicle_id)
     pending.update(status=Booking.Status.EXPIRED, updated_at=now)
     ongoing.update(status=Booking.Status.ONGOING, updated_at=now)
+    for booking_id, vehicle_id in approved.values_list('pk', 'vehicle_id'):
+        with transaction.atomic():
+            vehicle = Vehicle.objects.select_for_update().get(pk=vehicle_id)
+            booking = Booking.objects.select_for_update().select_related('customer').get(pk=booking_id)
+            if (
+                booking.status != Booking.Status.APPROVED
+                or (
+                    booking.payment_expires_at is not None
+                    and booking.payment_expires_at > now
+                    and booking.starts_at > now
+                )
+            ):
+                continue
+            booking.status = Booking.Status.EXPIRED
+            booking.save(update_fields=['status', 'updated_at'])
+            from apps.payments.models import Payment
+            Payment.objects.select_for_update().filter(
+                booking=booking,
+                status__in=(Payment.Status.PENDING, Payment.Status.VERIFICATION_REQUIRED),
+            ).update(
+                status=Payment.Status.EXPIRED,
+                gateway_status='PAYMENT_WINDOW_EXPIRED',
+                updated_at=now,
+            )
+            sync_vehicle_availability(vehicle)
+            notify_booking(booking, BookingNotification.Event.PAYMENT_EXPIRED, [booking.customer])
     for booking_id, vehicle_id in completed.values_list('pk', 'vehicle_id'):
         with transaction.atomic():
             vehicle = Vehicle.objects.select_for_update().get(pk=vehicle_id)
@@ -50,17 +83,6 @@ def refresh_booking_statuses(vehicle_id=None):
             booking.save(update_fields=['status', 'updated_at'])
             sync_vehicle_availability(vehicle)
             notify_booking(booking, BookingNotification.Event.COMPLETED, [booking.customer, booking.vehicle.shop.owner])
-
-
-def sync_vehicle_availability(vehicle):
-    has_reserved_dates = Booking.objects.filter(
-        vehicle=vehicle,
-        status__in=(Booking.Status.CONFIRMED, Booking.Status.ONGOING),
-    ).exists()
-    available = not has_reserved_dates
-    if vehicle.is_available != available:
-        vehicle.is_available = available
-        vehicle.save(update_fields=['is_available', 'updated_at'])
 
 
 def quote_price(vehicle, starts_at, ends_at):
@@ -81,7 +103,7 @@ class BookingViewSet(viewsets.GenericViewSet):
     def get_queryset(self):
         bookings = Booking.objects.select_related(
             'vehicle', 'vehicle__shop', 'customer',
-        ).prefetch_related('vehicle__images')
+        ).prefetch_related('vehicle__images', 'payments')
         user = self.request.user
         if is_platform_admin(user):
             return bookings
@@ -146,31 +168,31 @@ class BookingViewSet(viewsets.GenericViewSet):
         refresh_booking_statuses()
         bookings = Booking.objects.filter(customer=request.user).select_related(
             'vehicle', 'vehicle__shop', 'customer',
-        ).prefetch_related('vehicle__images')
+        ).prefetch_related('vehicle__images', 'payments')
         return Response(self.get_serializer(bookings, many=True).data)
 
     def _owner_booking(self, request, pk):
         if not IsApprovedShopOwner().has_permission(request, self):
             raise PermissionDenied(IsApprovedShopOwner.message)
         if is_platform_admin(request.user):
-            queryset = Booking.objects.select_related('vehicle', 'vehicle__shop', 'customer').prefetch_related('vehicle__images')
+            queryset = Booking.objects.select_related('vehicle', 'vehicle__shop', 'customer').prefetch_related('vehicle__images', 'payments')
         else:
             queryset = Booking.objects.filter(
                 vehicle__shop__owner=request.user,
                 vehicle__shop__approval_status=RentalShop.ApprovalStatus.APPROVED,
-            ).select_related('vehicle', 'vehicle__shop', 'customer').prefetch_related('vehicle__images')
+            ).select_related('vehicle', 'vehicle__shop', 'customer').prefetch_related('vehicle__images', 'payments')
         return get_object_or_404(queryset, pk=pk)
 
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated, IsApprovedShopOwner])
     def accept(self, request, pk=None):
         booking = self._owner_booking(request, pk)
-        now = timezone.now()
         expired = False
         with transaction.atomic():
             locked_vehicle = Vehicle.objects.select_for_update().get(pk=booking.vehicle_id)
             locked_booking = Booking.objects.select_for_update().get(pk=booking.pk)
             if locked_booking.status != Booking.Status.PENDING:
                 raise ValidationError({'status': 'Only pending booking requests can be accepted.'})
+            now = timezone.now()
             if locked_booking.expires_at <= now or locked_booking.starts_at <= now:
                 locked_booking.status = Booking.Status.EXPIRED
                 locked_booking.save(update_fields=['status', 'updated_at'])
@@ -178,20 +200,19 @@ class BookingViewSet(viewsets.GenericViewSet):
             else:
                 conflict = Booking.objects.select_for_update().filter(
                     vehicle=locked_vehicle,
-                    status__in=(Booking.Status.CONFIRMED, Booking.Status.ONGOING),
+                    status__in=(Booking.Status.APPROVED, Booking.Status.CONFIRMED, Booking.Status.ONGOING),
                     starts_at__lt=locked_booking.ends_at,
                     ends_at__gt=locked_booking.starts_at,
                 ).exclude(pk=locked_booking.pk).exists()
                 if conflict:
-                    raise BookingConflict('Another rental was confirmed for this time.')
-                locked_booking.status = Booking.Status.CONFIRMED
+                    raise BookingConflict('Another booking is already reserved for this time.')
+                locked_booking.status = Booking.Status.APPROVED
                 locked_booking.responded_at = now
+                locked_booking.payment_expires_at = now + PAYMENT_WINDOW
                 locked_booking.owner_response_note = str(request.data.get('note', '')).strip()[:500]
-                locked_booking.save(update_fields=['status', 'responded_at', 'owner_response_note', 'updated_at'])
+                locked_booking.save(update_fields=['status', 'responded_at', 'payment_expires_at', 'owner_response_note', 'updated_at'])
                 booking = locked_booking
-                locked_vehicle.is_available = False
-                locked_vehicle.save(update_fields=['is_available', 'updated_at'])
-                notify_booking(booking, BookingNotification.Event.CONFIRMED, [booking.customer])
+                notify_booking(booking, BookingNotification.Event.APPROVED, [booking.customer])
         if expired:
             raise BookingConflict('This request expired after five minutes and can no longer be accepted.')
         return Response(BookingSerializer(booking, context={'request': request}).data)
@@ -225,7 +246,7 @@ class BookingViewSet(viewsets.GenericViewSet):
         refresh_booking_statuses()
         qs = Booking.objects.filter(customer=request.user)
         now = timezone.now()
-        return Response({'total': qs.count(), 'upcoming': qs.filter(status=Booking.Status.CONFIRMED, starts_at__gt=now).count(), 'active': qs.filter(status=Booking.Status.ONGOING).count(), 'completed': qs.filter(status=Booking.Status.COMPLETED).count(), 'pending': qs.filter(status=Booking.Status.PENDING).count()})
+        return Response({'total': qs.count(), 'upcoming': qs.filter(status=Booking.Status.CONFIRMED, starts_at__gt=now).count(), 'active': qs.filter(status=Booking.Status.ONGOING).count(), 'completed': qs.filter(status=Booking.Status.COMPLETED).count(), 'pending': qs.filter(status=Booking.Status.PENDING).count(), 'awaiting_payment': qs.filter(status=Booking.Status.APPROVED).count()})
 
     @action(detail=False, methods=['get'], url_path='availability')
     def availability(self, request):
@@ -253,6 +274,7 @@ class BookingViewSet(viewsets.GenericViewSet):
             Booking.objects.filter(customer=request.user).select_related('vehicle', 'vehicle__shop', 'customer').prefetch_related('vehicle__images'),
             pk=pk,
         )
+        refresh_booking_statuses(booking.vehicle_id)
         with transaction.atomic():
             locked_vehicle = Vehicle.objects.select_for_update().get(pk=booking.vehicle_id)
             locked_booking = Booking.objects.select_for_update().get(pk=booking.pk)
@@ -261,10 +283,20 @@ class BookingViewSet(viewsets.GenericViewSet):
                 locked_booking.save(update_fields=['status', 'updated_at'])
                 expired = True
             else:
-                if locked_booking.status not in (Booking.Status.PENDING, Booking.Status.CONFIRMED):
+                if locked_booking.status not in (Booking.Status.PENDING, Booking.Status.APPROVED, Booking.Status.CONFIRMED):
                     raise ValidationError({'status': 'This booking can no longer be cancelled.'})
                 if locked_booking.starts_at <= timezone.now():
                     raise ValidationError({'status': 'A rental that has already started cannot be cancelled here.'})
+                if locked_booking.status == Booking.Status.APPROVED:
+                    from apps.payments.models import Payment
+                    Payment.objects.select_for_update().filter(
+                        booking=locked_booking,
+                        status=Payment.Status.PENDING,
+                    ).update(
+                        status=Payment.Status.VERIFICATION_REQUIRED,
+                        gateway_status='BOOKING_CANCELLED_REQUIRES_CHECK',
+                        updated_at=timezone.now(),
+                    )
                 locked_booking.status = Booking.Status.CANCELLED
                 locked_booking.cancelled_at = timezone.now()
                 locked_booking.save(update_fields=['status', 'cancelled_at', 'updated_at'])
