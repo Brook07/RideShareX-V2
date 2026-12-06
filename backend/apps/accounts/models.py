@@ -100,3 +100,18 @@ class RentalShop(models.Model):
 
     def __str__(self):
         return f'{self.shop_name} ({self.get_approval_status_display()})'
+
+
+class RentalShopNotification(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='rental_shop_notifications')
+    shop = models.ForeignKey(RentalShop, on_delete=models.CASCADE, related_name='notifications')
+    title = models.CharField(max_length=160)
+    message = models.CharField(max_length=500)
+    is_read = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.title} ({self.user.email})'

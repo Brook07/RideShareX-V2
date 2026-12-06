@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import RentalShop
+from .models import RentalShop, RentalShopNotification
 
 
 class RentalShopSerializer(serializers.ModelSerializer):
@@ -48,3 +48,18 @@ class RentalShopSerializer(serializers.ModelSerializer):
         if not value:
             raise serializers.ValidationError('Enter the shop address.')
         return value
+
+
+class RentalShopNotificationSerializer(serializers.ModelSerializer):
+    type = serializers.SerializerMethodField()
+    booking_id = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RentalShopNotification
+        fields = ['id', 'type', 'booking_id', 'title', 'message', 'is_read', 'created_at']
+
+    def get_type(self, obj):
+        return 'shop_application'
+
+    def get_booking_id(self, obj):
+        return None

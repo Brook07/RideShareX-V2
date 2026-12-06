@@ -33,12 +33,11 @@ function Brand({ inverse = false, navigate }) {
 export function LandingNavigation({ user, accessToken, onLogout, onSwitchAccount, navigate, onSelectNotification }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
-  const [activeHref, setActiveHref] = useState(window.location.pathname === '/' ? window.location.hash || '#home' : window.location.pathname.startsWith('/vehicles') ? '/vehicles' : '')
+  const [activeHref, setActiveHref] = useState(window.location.pathname === '/' ? window.location.hash || '#home' : window.location.pathname.startsWith('/vehicles') ? '/vehicles' : ['/shop', '/shop/admin'].includes(window.location.pathname) ? '/shop' : '')
   const closeMenu = () => setMenuOpen(false)
   const closeProfile = () => setProfileOpen(false)
   const initials = (user?.name || user?.email || '?').split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
-  const shopPath = user?.is_staff ? '/shop/admin' : '/shop'
-  const shopActionLabel = user?.is_staff ? 'Review applications' : user?.role === 'SHOP_OWNER' ? 'Shop dashboard' : 'Become a rental shop'
+  const shopPath = '/shop'
   const visibleNavigation = navigation.filter((item) => item.href !== '/shop' || user?.role !== 'SHOP_OWNER')
 
   return <header className="landing-header">
@@ -53,7 +52,7 @@ export function LandingNavigation({ user, accessToken, onLogout, onSwitchAccount
         if (item.href.startsWith('/') || window.location.pathname !== '/') navigate(event, item.href.startsWith('#') ? '/' : item.href)
       }}><item.icon aria-hidden="true" />{item.label}</a>)}</div>
       <div className="landing-nav-actions">{user ? <>
-        <a className="landing-button landing-button-shop" href={shopPath} onClick={(event) => { closeMenu(); navigate(event, shopPath) }}><Store aria-hidden="true" />{shopActionLabel}</a>
+        {user.role === 'SHOP_OWNER' && <a className="landing-button landing-button-shop" href={shopPath} onClick={(event) => { closeMenu(); navigate(event, shopPath) }}><Store aria-hidden="true" />Shop dashboard</a>}
       </> : <><a className="landing-login-link" href="/signin" onClick={(event) => { closeMenu(); navigate(event, '/signin') }}>Sign in</a><a className="landing-button landing-button-light" href="/signup" onClick={(event) => { closeMenu(); navigate(event, '/signup') }}>Get started <ArrowUpRight aria-hidden="true" /></a></>}</div>
     </nav>
     {user && <NotificationBell accessToken={accessToken} role={user.role} navigate={navigate} onSelectNotification={onSelectNotification} />}
@@ -158,13 +157,15 @@ function HeroSection({ vehicles, loading, navigate }) {
         <VehicleSearch onSearch={() => navigate(null, '/vehicles')} />
         <div className="landing-hero-trust"><span className="trust-icon-stack"><i><ShieldCheck aria-hidden="true" /></i><i><UsersRound aria-hidden="true" /></i><i><Check aria-hidden="true" /></i></span><span>Discover vehicles from trusted rental partners.</span></div>
       </motion.div>
-      <div className="landing-hero-visual"><HeroBookingDemo /></div>
-    </div>
-    <div className="landing-hero-stats" aria-label="RideShareX marketplace information">
-      <Stat value={loading ? '—' : vehicles.length} label="Available vehicles" />
-      <Stat value={loading ? '—' : new Set(vehicles.map((vehicle) => vehicle.shop?.id).filter(Boolean)).size} label="Rental partners" />
-      <Stat value={loading ? '—' : new Set(vehicles.map((vehicle) => vehicle.category).filter(Boolean)).size} label="Vehicle categories" />
-      <Stat value={<span className="stat-word">Online</span>} label="Booking requests" />
+      <div className="landing-hero-right">
+        <div className="landing-hero-visual"><HeroBookingDemo /></div>
+        <div className="landing-hero-stats" aria-label="RideShareX marketplace information">
+          <Stat value={loading ? '—' : vehicles.length} label="Available vehicles" />
+          <Stat value={loading ? '—' : new Set(vehicles.map((vehicle) => vehicle.shop?.id).filter(Boolean)).size} label="Rental partners" />
+          <Stat value={loading ? '—' : new Set(vehicles.map((vehicle) => vehicle.category).filter(Boolean)).size} label="Vehicle categories" />
+          <Stat value={<span className="stat-word">Online</span>} label="Booking requests" />
+        </div>
+      </div>
     </div>
   </section>
 }

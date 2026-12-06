@@ -4,7 +4,7 @@ from rest_framework.test import APIRequestFactory
 from rest_framework import status
 from rest_framework.test import APIClient
 
-from .models import RentalShop
+from .models import RentalShop, RentalShopNotification
 from .permissions import IsApprovedShopOwner
 
 User = get_user_model()
@@ -82,6 +82,16 @@ class RentalShopWorkflowTests(TestCase):
         self.assertIsNotNone(shop.reviewed_at)
         self.assertEqual(shop.review_notes, 'Registration verified.')
         self.assertEqual(self.customer.role, 'SHOP_OWNER')
+        notification = RentalShopNotification.objects.get(user=self.customer, shop=shop)
+        self.assertIn('approved', notification.title.lower())
+        self.authenticate(self.customer)
+        notifications = self.client.get('/api/auth/shops/notifications/')
+        self.assertEqual(notifications.status_code, status.HTTP_200_OK)
+        self.assertEqual(notifications.data['unread_count'], 1)
+        notification_id = notifications.data['results'][0]['id']
+        read = self.client.post(f'/api/auth/shops/notifications/{notification_id}/read/')
+        self.assertEqual(read.status_code, status.HTTP_200_OK)
+        self.assertTrue(read.data['is_read'])
 
     def test_rejection_keeps_customer_access_and_can_be_resubmitted(self):
         shop = RentalShop.objects.create(owner=self.customer, **self.application_data())
@@ -90,6 +100,7 @@ class RentalShopWorkflowTests(TestCase):
             f'/api/auth/shops/admin/applications/{shop.pk}/review/', {'action': 'rejected'}, format='json'
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(RentalShopNotification.objects.filter(user=self.customer, shop=shop).exists())
         self.customer.refresh_from_db()
         self.assertEqual(self.customer.role, 'CUSTOMER')
 

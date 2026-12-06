@@ -19,11 +19,20 @@ export default function NotificationBell({ accessToken, role, navigate, onSelect
     if (!accessToken) return
     setLoading(true)
     try {
-      const response = await fetch('/api/bookings/notifications/', { headers: { Authorization: `Bearer ${accessToken}` } })
-      const data = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(data.detail || 'Notifications could not be loaded.')
-      setItems(data.results || [])
-      setUnread(data.unread_count || 0)
+      const headers = { Authorization: `Bearer ${accessToken}` }
+      const [bookingResponse, shopResponse] = await Promise.all([
+        fetch('/api/bookings/notifications/', { headers }),
+        fetch('/api/auth/shops/notifications/', { headers }),
+      ])
+      const [bookingData, shopData] = await Promise.all([
+        bookingResponse.json().catch(() => ({})),
+        shopResponse.json().catch(() => ({})),
+      ])
+      if (!bookingResponse.ok || !shopResponse.ok) throw new Error(bookingData.detail || shopData.detail || 'Notifications could not be loaded.')
+      const notifications = [...(bookingData.results || []), ...(shopData.results || [])]
+        .sort((first, second) => new Date(second.created_at) - new Date(first.created_at))
+      setItems(notifications)
+      setUnread((bookingData.unread_count || 0) + (shopData.unread_count || 0))
       setError('')
     } catch (requestError) {
       setError(requestError.message)
@@ -61,12 +70,15 @@ export default function NotificationBell({ accessToken, role, navigate, onSelect
     if (!item.is_read) {
       setBusyId(item.id)
       try {
-        const response = await fetch(`/api/bookings/notifications/${item.id}/read/`, {
+        const readPath = item.type === 'shop_application'
+          ? `/api/auth/shops/notifications/${item.id}/read/`
+          : `/api/bookings/notifications/${item.id}/read/`
+        const response = await fetch(readPath, {
           method: 'POST', headers: { Authorization: `Bearer ${accessToken}` },
         })
         const data = await response.json().catch(() => ({}))
         if (!response.ok) throw new Error(data.detail || 'This notification could not be marked as read.')
-        setItems((current) => current.map((notification) => notification.id === item.id ? { ...notification, is_read: true } : notification))
+        setItems((current) => current.map((notification) => notification.id === item.id && notification.type === item.type ? { ...notification, is_read: true } : notification))
         setUnread((current) => Math.max(0, current - 1))
       } catch (requestError) {
         setError(requestError.message)
@@ -76,7 +88,9 @@ export default function NotificationBell({ accessToken, role, navigate, onSelect
       setBusyId(null)
     }
     setOpen(false)
-    if (role === 'CUSTOMER') navigate?.(null, `/bookings/${item.booking_id}`)
+    if (item.type === 'shop_application' && onSelectNotification) onSelectNotification(item)
+    else if (item.type === 'shop_application') navigate?.(null, '/shop')
+    else if (role === 'CUSTOMER') navigate?.(null, `/bookings/${item.booking_id}`)
     else if (onSelectNotification) onSelectNotification(item)
     else navigate?.(null, '/shop')
   }
@@ -88,7 +102,7 @@ export default function NotificationBell({ accessToken, role, navigate, onSelect
     {open && <section className="notification-bell-menu" id="notification-bell-menu" aria-label="Notifications">
       <header><div><strong>Notifications</strong><span>{unread} unread</span></div><button type="button" onClick={() => void load()} aria-label="Refresh notifications">Refresh</button></header>
       {error && <p className="notification-bell-error" role="alert">{error}</p>}
-      {loading && !items.length ? <p className="notification-bell-state"><LoaderCircle aria-hidden="true" /> Loading notifications…</p> : items.length ? <ul>{items.slice(0, 8).map((item) => <li key={item.id}><button type="button" className={item.is_read ? '' : 'notification-unread'} disabled={busyId === item.id} onClick={() => void openNotification(item)}><span className="notification-item-icon">{busyId === item.id ? <LoaderCircle aria-hidden="true" /> : item.is_read ? <Check aria-hidden="true" /> : <Bell aria-hidden="true" />}</span><span className="notification-item-copy"><strong>{item.title}</strong><span>{item.message}</span><time>{formatTime(item.created_at)}</time></span></button></li>)}</ul> : !error ? <p className="notification-bell-state">You’re all caught up.</p> : null}
+      {loading && !items.length ? <p className="notification-bell-state"><LoaderCircle aria-hidden="true" /> Loading notifications…</p> : items.length ? <ul>{items.slice(0, 8).map((item) => <li key={`${item.type || 'booking'}-${item.id}`}><button type="button" className={item.is_read ? '' : 'notification-unread'} disabled={busyId === item.id} onClick={() => void openNotification(item)}><span className="notification-item-icon">{busyId === item.id ? <LoaderCircle aria-hidden="true" /> : item.is_read ? <Check aria-hidden="true" /> : <Bell aria-hidden="true" />}</span><span className="notification-item-copy"><strong>{item.title}</strong><span>{item.message}</span><time>{formatTime(item.created_at)}</time></span></button></li>)}</ul> : !error ? <p className="notification-bell-state">You’re all caught up.</p> : null}
       <footer><button type="button" onClick={() => { setOpen(false); if (role === 'CUSTOMER') navigate?.(null, '/notifications'); else if (onSelectNotification) onSelectNotification(null); else navigate?.(null, '/shop') }}>{role === 'CUSTOMER' ? 'View all notifications' : 'View booking activity'}</button></footer>
     </section>}
   </div>

@@ -101,6 +101,10 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
     }
   }, [accessToken, isAdmin, shop?.approval_status])
 
+  useEffect(() => {
+    if (shop?.approval_status === 'approved' && dashboardView === 'apply') setDashboardView('overview')
+  }, [dashboardView, shop?.approval_status])
+
   function onChange(field) {
     return (event) => setForm((current) => ({ ...current, [field]: event.target.value }))
   }
@@ -162,15 +166,24 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
 
   const approved = shop?.approval_status === 'approved'
   const canEdit = !approved || isEditing
+  const showPartnerChooser = dashboardView === 'overview' && (isAdmin || !approved)
 
   return <div className="landing-page shop-shell">
-    <LandingNavigation user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate} onSelectNotification={() => {
+    <LandingNavigation user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate} onSelectNotification={(item) => {
       if (profileMode) navigate(null, '/shop')
+      else if (item?.type === 'shop_application') setDashboardView(shop?.approval_status === 'approved' ? 'overview' : 'apply')
       else setDashboardView('bookings')
     }} />
     <main className="shop-portal">
     <section className="shop-portal-content">
-      {loading ? <p role="status">Loading shop information…</p> : isAdmin ? <>
+      {loading ? <p role="status">Loading shop information…</p> : showPartnerChooser ? <>
+        <p className="shop-eyebrow">BECOME A PARTNER</p><h1>Choose how to continue</h1><p className="shop-lead">Apply to list your rental vehicles or review applications if you manage RideShareX.</p>
+        <div className="shop-partner-choices">
+          <button className="shop-partner-choice" type="button" disabled={isAdmin} onClick={() => { setDashboardView('apply'); setError('') }}><span className="shop-partner-choice-icon"><Plus aria-hidden="true" /></span><span><strong>Become a rental shop</strong><small>{isAdmin ? 'Platform administrators do not need a rental shop application.' : shop ? 'View or update your existing shop application.' : 'Submit your business details to start renting vehicles.'}</small></span><ArrowUpRight aria-hidden="true" /></button>
+          <button className="shop-partner-choice" type="button" disabled={!isAdmin} onClick={() => { setDashboardView('review'); setError('') }}><span className="shop-partner-choice-icon"><CalendarClock aria-hidden="true" /></span><span><strong>Review applications</strong><small>{isAdmin ? 'Review pending rental shop applications and make decisions.' : 'Application review is available to RideShareX staff.'}</small></span><ArrowUpRight aria-hidden="true" /></button>
+        </div>
+      </> : isAdmin ? <>
+        <button className="shop-partner-back" type="button" onClick={() => setDashboardView('overview')}><ArrowLeft aria-hidden="true" /> Partner options</button>
         <p className="shop-eyebrow">APPLICATION REVIEW</p><h1>Pending shop applications</h1><p className="shop-lead">Review business information before granting vehicle listing access.</p>
         {!applications.length && <p className="shop-empty">There are no applications waiting for review.</p>}
         <div className="shop-application-list">{applications.map((application) => <article className="shop-application" key={application.id}>
@@ -199,8 +212,22 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
         {approved && !profileMode && !isEditing && dashboardView === 'add' && <VehicleManager key="add" accessToken={accessToken} navigate={navigate} initialMode="add" onBack={() => setDashboardView('overview')} />}
         {approved && !profileMode && !isEditing && dashboardView === 'manage' && <VehicleManager key="manage" accessToken={accessToken} navigate={navigate} initialMode="manage" onBack={() => setDashboardView('overview')} />}
         {approved && !profileMode && !isEditing && dashboardView === 'bookings' && <OwnerBookingManager accessToken={accessToken} onBack={() => setDashboardView('overview')} />}
-        {canEdit && <>{approved && profileMode && <div className="shop-form-heading"><p className="shop-eyebrow">BUSINESS DETAILS</p><h2>Edit shop profile</h2></div>}<form className="shop-form" onSubmit={saveShop}><ShopFields form={form} onChange={onChange} /><div className="shop-form-actions"><button className="shop-submit" type="submit" disabled={saving}>{saving ? 'Saving…' : shop?.approval_status === 'rejected' ? 'Resubmit application' : shop ? 'Save application details' : 'Submit for approval'}</button>{approved && <button className="shop-edit-cancel" type="button" onClick={() => { setForm({ shop_name: shop.shop_name, contact_number: shop.contact_number, address: shop.address, business_registration_number: shop.business_registration_number, business_registration_details: shop.business_registration_details || '' }); setIsEditing(false) }}>Cancel</button>}</div></form></>}
-        {shop?.review_notes && <p className="shop-review-details"><strong>Administrator notes:</strong> {shop.review_notes}</p>}
+        {canEdit && <>
+          {approved && profileMode && <div className="shop-form-heading"><p className="shop-eyebrow">BUSINESS DETAILS</p><h2>Edit shop profile</h2></div>}
+          <div className={`shop-application-layout${profileMode ? ' shop-profile-layout' : ''}`}>
+            <div className="shop-application-form-column">
+              <form className="shop-form" onSubmit={saveShop}><ShopFields form={form} onChange={onChange} /><div className="shop-form-actions"><button className="shop-submit" type="submit" disabled={saving}>{saving ? 'Saving…' : shop?.approval_status === 'rejected' ? 'Resubmit application' : shop ? 'Save application details' : 'Submit for approval'}</button>{approved && <button className="shop-edit-cancel" type="button" onClick={() => { setForm({ shop_name: shop.shop_name, contact_number: shop.contact_number, address: shop.address, business_registration_number: shop.business_registration_number, business_registration_details: shop.business_registration_details || '' }); setIsEditing(false) }}>Cancel</button>}</div></form>
+              {shop?.review_notes && <p className="shop-review-details"><strong>Administrator notes:</strong> {shop.review_notes}</p>}
+            </div>
+            {!profileMode && <aside className="shop-partner-info">
+              <p className="shop-eyebrow">BECOME A PARTNER</p>
+              <h2>Your partner journey</h2>
+              <p className="shop-partner-info-lead">A quick guide to getting your rental business on RideShareX.</p>
+              {shop && <div className={`shop-partner-current status-${shop.approval_status}`}><span>Application status</span><strong>{shop.approval_status}</strong><small>{shop.approval_status === 'pending' ? 'We’ll notify you when it has been reviewed.' : shop.approval_status === 'rejected' ? 'Review the administrator notes, update your details, and resubmit.' : 'Your business can now list vehicles.'}</small></div>}
+              <ol><li><span>1</span><div><strong>Submit your business details</strong><small>Provide your contact and registration information.</small></div></li><li><span>2</span><div><strong>Wait for a review</strong><small>We’ll send an in-app notification when your status changes.</small></div></li><li><span>3</span><div><strong>Start listing vehicles</strong><small>Approved partners can manage vehicles and bookings.</small></div></li></ol>
+            </aside>}
+          </div>
+        </>}
       </>}
       {error && <p className="shop-error" role="alert">{error}</p>}{notice && <p className="shop-notice" role="status">{notice}</p>}
       {isAdmin && <button className="shop-back-button" type="button" onClick={onHome}><ArrowLeft aria-hidden="true" /> Return to RideShareX</button>}

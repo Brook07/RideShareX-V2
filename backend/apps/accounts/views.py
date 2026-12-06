@@ -11,6 +11,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.core.validators import EmailValidator
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from google.auth.exceptions import GoogleAuthError
 from google.auth.transport import requests as google_requests
@@ -24,9 +25,9 @@ from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import GoogleRegistrationChallenge, RentalShop, User
+from .models import GoogleRegistrationChallenge, RentalShop, RentalShopNotification, User
 from .permissions import IsPlatformAdmin, is_platform_admin
-from .serializers import RentalShopSerializer
+from .serializers import RentalShopNotificationSerializer, RentalShopSerializer
 
 REFRESH_COOKIE_NAME = 'ridesharex_refresh'
 OTP_TTL = timedelta(minutes=5)
@@ -788,7 +789,40 @@ class RentalShopReviewView(APIView):
 			shop.save(update_fields=['approval_status', 'verified_by', 'reviewed_at', 'review_notes', 'updated_at'])
 			shop.owner.role = 'SHOP_OWNER' if action == RentalShop.ApprovalStatus.APPROVED else 'CUSTOMER'
 			shop.owner.save(update_fields=['role'])
+			approved = action == RentalShop.ApprovalStatus.APPROVED
+			RentalShopNotification.objects.create(
+				user=shop.owner,
+				shop=shop,
+				title='Rental partner application approved' if approved else 'Rental partner application update',
+				message=(
+					f'{shop.shop_name} is approved. You can now manage your shop and list vehicles.'
+					if approved else
+					f'{shop.shop_name} was not approved yet. Review the administrator notes and update your application.'
+				),
+			)
 		return Response({'shop': RentalShopSerializer(shop).data})
+
+
+class RentalShopNotificationListView(APIView):
+	permission_classes = [IsAuthenticated]
+
+	def get(self, request):
+		queryset = RentalShopNotification.objects.filter(user=request.user)
+		return Response({
+			'unread_count': queryset.filter(is_read=False).count(),
+			'results': RentalShopNotificationSerializer(queryset, many=True).data,
+		})
+
+
+class RentalShopNotificationReadView(APIView):
+	permission_classes = [IsAuthenticated]
+
+	def post(self, request, pk):
+		notification = get_object_or_404(RentalShopNotification, pk=pk, user=request.user)
+		if not notification.is_read:
+			notification.is_read = True
+			notification.save(update_fields=['is_read'])
+		return Response(RentalShopNotificationSerializer(notification).data)
 
 
 class RefreshView(APIView):

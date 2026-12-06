@@ -688,7 +688,7 @@ function AuthApp({ googleConfigured }) {
   if (auth?.user?.role === 'CUSTOMER' && /^\/(dashboard|bookings|payments|notifications)(\/.*)?$/.test(path)) return <CustomerHub user={auth.user} accessToken={auth.access} path={path} navigate={navigate} onLogout={logout} />
   if ([shopRoute, adminShopRoute].includes(path) && sessionChecking) return <AuthLayout><p className="session-loading" role="status">Checking your session…</p></AuthLayout>
   if ([shopRoute, adminShopRoute].includes(path) && !auth) return <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />
-  if (auth?.user && path === shopRoute) return <ShopPortal key="shop-dashboard" user={auth.user} accessToken={auth.access} onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onHome={(event) => navigate(event, '/')} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
+  if (auth?.user && path === shopRoute) return <ShopPortal key="shop-dashboard" user={auth.user} accessToken={auth.access} isAdmin={auth.user.is_staff} onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onHome={(event) => navigate(event, '/')} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
   if (auth?.user && path === adminShopRoute) return auth.user.is_staff
     ? <ShopPortal user={auth.user} accessToken={auth.access} isAdmin onHome={(event) => navigate(event, '/')} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
     : <LandingPage user={auth.user} accessToken={auth.access} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />

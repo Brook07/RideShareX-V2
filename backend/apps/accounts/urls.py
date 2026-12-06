@@ -15,6 +15,8 @@ from .views import (
     RegisterView,
     RentalShopAdminListView,
     RentalShopApplicationView,
+    RentalShopNotificationListView,
+    RentalShopNotificationReadView,
     RentalShopReviewView,
 )
 
@@ -31,6 +33,8 @@ urlpatterns = [
     path('me/', MeView.as_view(), name='auth-me'),
     path('shops/application/', RentalShopApplicationView.as_view(), name='rental-shop-application'),
     path('shops/me/', MyRentalShopView.as_view(), name='rental-shop-me'),
+    path('shops/notifications/', RentalShopNotificationListView.as_view(), name='rental-shop-notifications'),
+    path('shops/notifications/<int:pk>/read/', RentalShopNotificationReadView.as_view(), name='rental-shop-notification-read'),
     path('shops/admin/applications/', RentalShopAdminListView.as_view(), name='rental-shop-admin-list'),
     path('shops/admin/applications/<int:shop_id>/review/', RentalShopReviewView.as_view(), name='rental-shop-admin-review'),
     path('refresh/', RefreshView.as_view(), name='auth-refresh'),
