@@ -240,6 +240,8 @@
 .primary-button:focus-visible, .google-button:focus-visible, .password-toggle:focus-visible, .text-link:focus-visible { outline-color: rgb(36 70 91 / 32%); }
 .button-arrow { color: #dec484; font-size: 16px; }
 .button-spinner { width: 15px; height: 15px; border: 2px solid rgb(255 255 255 / 40%); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+.auth-action-status { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 12px 0 0; color: #52687a; font-size: 11px; }
+.auth-action-status .button-spinner { border-color: rgb(36 70 91 / 25%); border-top-color: #24465b; }
 .divider { gap: 12px; margin: 17px 0; color: #87919a; }
 .divider span:first-child, .divider span:last-child { background: #e2e5e8; }
 .google-button { min-height: 48px; border-color: #e2e5e8; border-radius: 4px; color: #17212b; font-size: 12px; }
@@ -478,3 +480,163 @@
 .profile-cancel:hover { background: #f1f6f8; }
 .profile-cancel:disabled { opacity: .65; cursor: default; }
 .customer-account-shortcut { display: grid; gap: 9px; }.customer-account-shortcut h2 { margin: 0; color: #172c40; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 18px; }.customer-account-shortcut p { margin: 0 0 5px; color: #718078; font-size: 11px; line-height: 1.6; }.customer-account-shortcut .primary-button { width: fit-content; min-height: 40px; padding: 0 14px; }
+
+/* Match authentication screens to the RideShareX landing page palette. */
+.auth-shell { background: #f7f8f5; }
+.motion-side { background-color: #344d2c; background-image: radial-gradient(ellipse at 82% 15%, rgb(221 233 200 / 12%), transparent 42%), linear-gradient(155deg, #344d2c 0%, #263b22 100%); }
+.dial-mark { color: #526f3f; opacity: .68; }
+.dial-ticks { stroke: #b7cc94; stroke-opacity: .4; }
+.dial-accent { stroke: #d6e88d; }
+.brand-inverse .brand-mark { color: #d6e88d; }
+.motion-kicker { color: #d6e88d; }
+.motion-content h2 span { color: #d6e88d; }
+.trust-points li span { border-color: rgb(214 232 141 / 58%); color: #d6e88d; }
+.auth-side { background: #f7f8f5; }
+.brand-mark { color: #344d2c; }
+.brand-name span { color: #6d8b4e; }
+.auth-card {
+  padding: clamp(25px, 3vw, 40px);
+  border: 1px solid #e8ebe4;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 18px 44px rgb(38 54 34 / 7%);
+}
+.eyebrow { color: #6d8b4e; }
+.eyebrow span { background: #9bb17e; }
+.auth-card h1 { color: #171a17; }
+.intro { color: #747970; }
+.field > label { color: #374235; }
+.input-wrap { border-color: #e3e8dd; border-radius: 9px; background: #fbfcfa; }
+.input-wrap:focus-within { border-color: #9bb17e; box-shadow: 0 0 0 3px rgb(109 139 78 / 13%); }
+.field-icon { color: #85907e; }
+.input-wrap:focus-within .field-icon, .password-toggle { color: #526f3f; }
+.input-wrap input { color: #263224; }
+.input-wrap input::placeholder { color: #a1a79b; }
+.check-label { color: #626b5e; }
+.check-label input:checked + .custom-check { border-color: #6d8b4e; background: #6d8b4e; }
+.check-label a, .switch-copy a, .text-link { color: #526f3f; }
+.primary-button { border-radius: 9px; background: #6d8b4e; box-shadow: 0 7px 17px rgb(52 77 44 / 15%); }
+.primary-button:hover:not(:disabled) { background: #344d2c; box-shadow: 0 9px 20px rgb(52 77 44 / 20%); }
+.primary-button:focus-visible, .google-button:focus-visible, .password-toggle:focus-visible, .text-link:focus-visible { outline-color: rgb(109 139 78 / 35%); }
+.button-arrow { color: #e3edc9; }
+.form-notice { border-color: #e0e8d7; border-left-color: #6d8b4e; color: #40543a; background: #f3f6ed; }
+.form-notice-error { border-color: #efcfca; border-left-color: #b5473c; color: #8f352d; background: #fff5f3; }
+.switch-copy { color: #747970; }
+.strength-heading span:last-child, .check-label a:hover, .switch-copy a:hover, .text-link:hover { color: #344d2c; }
+.strength-3 { background: #6d8b4e; }
+.auth-action-status { color: #66715f; }
+.auth-action-status .button-spinner { border-color: rgb(82 111 63 / 24%); border-top-color: #526f3f; }
+.profile-edit-form > label { color: #374235; }
+.profile-edit-form input { border-color: #e3e8dd; border-radius: 9px; background: #fbfcfa; }
+.profile-edit-form input:focus { border-color: #9bb17e; outline-color: rgb(109 139 78 / 14%); }
+.profile-readonly strong, .customer-account-shortcut h2 { color: #263224; }
+.profile-cancel { border-color: #e3e8dd; border-radius: 9px; color: #526f3f; }
+.profile-cancel:hover { background: #f2f5ec; }
+
+@media (max-width: 960px) {
+  .auth-side { background: #f7f8f5; }
+  .auth-card { padding: clamp(25px, 5vw, 36px); }
+}
+@media (max-width: 520px) {
+  .auth-card { padding: 24px 20px; border-radius: 15px; }
+}
+
+/* Refined split-screen authentication experience. */
+.auth-shell {
+  grid-template-columns: minmax(390px, .9fr) minmax(520px, 1.1fr);
+  background: #f7f8f5;
+}
+.motion-side {
+  min-height: 100svh;
+  height: 100svh;
+  padding: 40px clamp(36px, 5vw, 76px);
+  background-color: #344d2c;
+  background-image: radial-gradient(ellipse at 16% 82%, rgb(109 139 78 / 25%), transparent 42%), radial-gradient(ellipse at 82% 15%, rgb(221 233 200 / 10%), transparent 38%), linear-gradient(145deg, #344d2c 0%, #293f24 62%, #23381e 100%);
+}
+.route-art { position: absolute; top: -4%; right: -12%; width: min(82%, 700px); height: 108%; opacity: .8; pointer-events: none; }
+.route-outline { stroke: rgb(214 232 141 / 10%); stroke-width: 154; stroke-linecap: round; }
+.route-road { stroke: #3b5932; stroke-width: 132; stroke-linecap: round; }
+.route-center { stroke: #b4cd83; stroke-width: 2; stroke-dasharray: 12 15; stroke-linecap: round; opacity: .72; }
+.route-stop { fill: #d6e88d; stroke: rgb(214 232 141 / 22%); stroke-width: 12; }
+.route-stop-end { fill: #fff; stroke: rgb(255 255 255 / 18%); }
+.motion-content { z-index: 2; width: min(100%, 500px); padding-bottom: clamp(30px, 7vh, 82px); }
+.motion-kicker { font-size: 11px; letter-spacing: .17em; }
+.motion-content h2 { max-width: 500px; margin: 20px 0 17px; font-size: clamp(40px, 4.1vw, 56px); letter-spacing: -.045em; line-height: 1.1; }
+.motion-content p { max-width: 410px; font-size: 15px; line-height: 1.8; }
+.trust-points { gap: 12px 22px; margin-top: 28px; }
+.trust-points li { font-size: 13px; }
+.auth-side { padding-inline: clamp(34px, 6vw, 92px); }
+.form-stage { width: min(100%, 590px); padding: 40px 0; }
+.auth-card { padding: clamp(34px, 4vw, 48px); border-color: #e5eadd; border-radius: 20px; box-shadow: 0 24px 60px rgb(38 54 34 / 9%), 0 3px 10px rgb(38 54 34 / 3%); }
+.eyebrow { margin-bottom: 18px; font-size: 11px; letter-spacing: .14em; }
+.auth-card h1 { font-size: clamp(34px, 3.2vw, 42px); letter-spacing: -.035em; line-height: 1.16; }
+.intro { margin: 12px 0 32px; font-size: 15px; line-height: 1.7; }
+.form-fields { gap: 20px; }
+.field > label { margin-bottom: 9px; font-size: 14px; }
+.input-wrap { height: 56px; border-radius: 11px; }
+.field-icon { width: 19px; height: 19px; margin-left: 17px; }
+.input-wrap input { padding-inline: 14px; font-size: 15px; }
+.password-toggle { margin-right: 12px; font-size: 12px; }
+.field-helper { margin-top: 7px; font-size: 12px; }
+.field-error { font-size: 12px; }
+.signin-options { margin: 20px 0 24px; }
+.check-label { gap: 10px; font-size: 13px; }
+.custom-check { flex-basis: 19px; width: 19px; height: 19px; }
+.primary-button { min-height: 56px; border-radius: 11px; font-size: 15px; }
+.google-button { min-height: 52px; border-radius: 11px; font-size: 14px; }
+.divider { margin: 24px 0; font-size: 11px; }
+.switch-copy { margin-top: 24px; font-size: 14px; }
+.text-link { font-size: 13px; }
+.auth-footer { font-size: 12px; }
+.terms-row { margin: 22px 0; }
+.password-guidance { margin-top: 12px; }
+.strength-heading { font-size: 12px; }
+.password-checks { gap: 7px 17px; margin-top: 10px; }
+.password-checks li { font-size: 11px; }
+.form-notice { padding: 14px 16px; font-size: 13px; }
+.profile-edit-form { gap: 18px; }
+.profile-edit-form > label { gap: 8px; font-size: 14px; }
+.profile-edit-form input { min-height: 54px; font-size: 15px; }
+.profile-readonly { font-size: 13px; }
+.profile-cancel { min-height: 52px; font-size: 14px; }
+
+@media (max-width: 960px) {
+  .auth-shell { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(245px, 34svh) 1fr; min-height: 100svh; }
+  .motion-side { position: relative; top: auto; grid-column: 1; grid-row: 1; min-height: 245px; height: auto; padding: 23px clamp(26px, 7vw, 68px); border-radius: 0 0 24px 24px; }
+  .route-art { top: -28%; right: -8%; width: min(55%, 460px); height: 155%; }
+  .panel-brand { z-index: 3; }
+  .motion-content { align-self: flex-end; width: min(100%, 540px); margin: auto 0 0; padding: 15px 0 2px; }
+  .motion-content h2 { margin: 9px 0 7px; font-size: clamp(30px, 4.3vw, 42px); }
+  .motion-content p { max-width: 520px; font-size: 13px; line-height: 1.55; }
+  .trust-points { gap: 10px 18px; margin-top: 13px; }
+  .trust-points li { font-size: 11px; }
+  .auth-side { grid-column: 1; grid-row: 2; min-height: auto; padding: 22px clamp(24px, 7vw, 68px) 18px; }
+  .auth-header { display: none; }
+  .form-stage { width: min(100%, 590px); padding: 28px 0; }
+  .auth-footer { margin-top: 0; }
+}
+@media (max-width: 560px) {
+  .auth-shell { grid-template-rows: minmax(205px, 27svh) 1fr; }
+  .motion-side { min-height: 205px; padding: 17px 22px; border-radius: 0 0 20px 20px; }
+  .route-art { top: -38%; right: -20%; width: 74%; height: 175%; opacity: .62; }
+  .brand-mark { width: 32px; height: 32px; }
+  .brand-name { font-size: 17px; }
+  .motion-content { padding: 10px 0 0; }
+  .motion-kicker { font-size: 9px; }
+  .motion-content h2 { margin: 7px 0 0; font-size: 28px; line-height: 1.12; }
+  .motion-content p, .trust-points { display: none; }
+  .auth-side { padding: 16px 18px 20px; }
+  .form-stage { padding: 16px 0 22px; }
+  .auth-card { padding: 25px 21px; border-radius: 16px; }
+  .eyebrow { margin-bottom: 14px; font-size: 9px; }
+  .auth-card h1 { font-size: 32px; }
+  .intro { margin: 9px 0 25px; font-size: 14px; }
+  .form-fields { gap: 17px; }
+  .field > label { font-size: 13px; }
+  .input-wrap { height: 53px; }
+  .input-wrap input { font-size: 14px; }
+  .primary-button { min-height: 53px; font-size: 14px; }
+  .google-button { min-height: 50px; font-size: 13px; }
+  .switch-copy { font-size: 13px; }
+  .auth-footer { font-size: 10px; }
+}

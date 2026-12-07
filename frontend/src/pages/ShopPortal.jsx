@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeft, ArrowUpRight, CalendarClock, CarFront, Plus } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, CalendarClock, Plus } from 'lucide-react'
 import './ShopPortal.css'
 import VehicleManager from './VehicleManager.jsx'
 import OwnerBookingManager from './OwnerBookingManager.jsx'
@@ -57,6 +57,8 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
   const [dashboardView, setDashboardView] = useState('overview')
   const [isProfileEditing, setIsProfileEditing] = useState(false)
   const [profileSaving, setProfileSaving] = useState(false)
+  const [reviewingShopId, setReviewingShopId] = useState(null)
+  const [reviewingAction, setReviewingAction] = useState('')
   const [profileForm, setProfileForm] = useState({ name: user.name || '', phone_number: user.phone_number || '' })
 
   const loadShop = useCallback(async () => {
@@ -111,6 +113,7 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
 
   async function saveShop(event) {
     event.preventDefault()
+    if (saving) return
     setSaving(true)
     setError('')
     setNotice('')
@@ -132,6 +135,9 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
   }
 
   async function reviewShop(shopId, action) {
+    if (reviewingShopId !== null) return
+    setReviewingShopId(shopId)
+    setReviewingAction(action)
     setError('')
     try {
       await request(`/api/auth/shops/admin/applications/${shopId}/review/`, accessToken, {
@@ -141,11 +147,15 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
       setNotice(`Application ${action}.`)
     } catch (requestError) {
       setError(requestError.message)
+    } finally {
+      setReviewingShopId(null)
+      setReviewingAction('')
     }
   }
 
   async function saveProfile(event) {
     event.preventDefault()
+    if (profileSaving) return
     setProfileSaving(true)
     setError('')
     setNotice('')
@@ -190,7 +200,7 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
           <div className="shop-application-title"><div><h2>{application.shop_name}</h2><p>{application.owner_name} · {application.owner_email}</p></div><span className="shop-status status-pending">Pending</span></div>
           <dl><div><dt>Contact</dt><dd>{application.contact_number}</dd></div><div><dt>Address</dt><dd>{application.address}</dd></div><div><dt>Registration</dt><dd>{application.business_registration_number}</dd></div></dl>
           {application.business_registration_details && <p className="shop-review-details">{application.business_registration_details}</p>}
-          <div className="shop-review-actions"><button type="button" className="shop-approve" onClick={() => reviewShop(application.id, 'approved')}>Approve shop</button><button type="button" className="shop-reject" onClick={() => reviewShop(application.id, 'rejected')}>Reject</button></div>
+          <div className="shop-review-actions"><button type="button" className="shop-approve" onClick={() => reviewShop(application.id, 'approved')} disabled={reviewingShopId !== null}>{reviewingShopId === application.id && reviewingAction === 'approved' ? <><span className="button-spinner" aria-hidden="true" /> Approving…</> : 'Approve shop'}</button><button type="button" className="shop-reject" onClick={() => reviewShop(application.id, 'rejected')} disabled={reviewingShopId !== null}>{reviewingShopId === application.id && reviewingAction === 'rejected' ? <><span className="button-spinner" aria-hidden="true" /> Rejecting…</> : 'Reject'}</button></div>
         </article>)}</div>
       </> : <>
         {(!approved || profileMode) && <p className="shop-eyebrow">{profileMode ? 'YOUR RIDESHAREX PROFILE' : 'BECOME A RENTAL PARTNER'}</p>}
@@ -198,16 +208,12 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
         {(profileMode || !approved) && <p className="shop-lead">{profileMode ? 'Manage your personal information and rental business details here.' : 'Submit your business details for review. Vehicle listing access is enabled after approval.'}</p>}
         {profileMode && <section className="shop-owner-profile">
           <div className="shop-owner-profile-heading"><div className="shop-owner-avatar" aria-hidden="true">{user.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" /> : (user.name || user.email).split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()}</div><div><p className="shop-eyebrow">YOUR PROFILE</p><h2>{user.name || user.email}</h2><span>{user.email}</span></div>{!isProfileEditing && <button type="button" className="shop-profile-edit" onClick={() => { setProfileForm({ name: user.name || '', phone_number: user.phone_number || '' }); setIsProfileEditing(true); setError(''); setNotice('') }}>Edit profile</button>}</div>
-          {isProfileEditing ? <form className="shop-profile-form" onSubmit={saveProfile}><label>Full name<input required maxLength={150} autoComplete="name" value={profileForm.name} onChange={(event) => setProfileForm((current) => ({ ...current, name: event.target.value }))} /></label><label>Phone number<input maxLength={15} type="tel" autoComplete="tel" value={profileForm.phone_number} onChange={(event) => setProfileForm((current) => ({ ...current, phone_number: event.target.value }))} /></label><p className="shop-profile-email"><span>Email address</span><strong>{user.email}</strong></p><div className="shop-profile-actions"><button type="submit" disabled={profileSaving}>{profileSaving ? 'Saving…' : 'Save profile'}</button><button type="button" disabled={profileSaving} onClick={() => { setProfileForm({ name: user.name || '', phone_number: user.phone_number || '' }); setIsProfileEditing(false) }}>Cancel</button></div></form> : <div className="shop-owner-profile-details"><span><small>PHONE</small>{user.phone_number || 'Not added'}</span><span><small>ACCOUNT TYPE</small>Rental shop owner</span></div>}
+          {isProfileEditing ? <form className="shop-profile-form" onSubmit={saveProfile}><label>Full name<input required maxLength={150} autoComplete="name" value={profileForm.name} onChange={(event) => setProfileForm((current) => ({ ...current, name: event.target.value }))} /></label><label>Phone number<input maxLength={15} type="tel" autoComplete="tel" value={profileForm.phone_number} onChange={(event) => setProfileForm((current) => ({ ...current, phone_number: event.target.value }))} /></label><p className="shop-profile-email"><span>Email address</span><strong>{user.email}</strong></p><div className="shop-profile-actions"><button type="submit" disabled={profileSaving}>{profileSaving ? <><span className="button-spinner" aria-hidden="true" /> Saving…</> : 'Save profile'}</button><button type="button" disabled={profileSaving} onClick={() => { setProfileForm({ name: user.name || '', phone_number: user.phone_number || '' }); setIsProfileEditing(false) }}>Cancel</button></div></form> : <div className="shop-owner-profile-details"><span><small>PHONE</small>{user.phone_number || 'Not added'}</span><span><small>ACCOUNT TYPE</small>Rental shop owner</span></div>}
         </section>}
         {shop && (profileMode || !approved) && <div className={`shop-status-banner status-${shop.approval_status}`}><span className="shop-status">{shop.approval_status}</span><span>{shop.approval_status === 'pending' ? 'Your application is waiting for review. This dashboard refreshes automatically after approval.' : shop.approval_status === 'rejected' ? 'Your application was declined. Update your details and submit it again.' : `Approved${shop.reviewed_at ? ` on ${new Date(shop.reviewed_at).toLocaleDateString()}` : ''}.`}</span></div>}
         {profileMode && approved && !isEditing && <section className="shop-business-profile"><div><p className="shop-eyebrow">RENTAL BUSINESS</p><h2>{shop.shop_name}</h2><p>{shop.address}</p><span>{shop.contact_number} · Registration {shop.business_registration_number}</span></div><button type="button" onClick={() => setIsEditing(true)}>Edit shop profile</button></section>}
         {approved && !profileMode && !isEditing && dashboardView === 'overview' && <>
-          <div className="shop-dashboard-cards" aria-label="Shop dashboard tools">
-            <button className="shop-dashboard-card shop-dashboard-card-add" type="button" onClick={() => setDashboardView('add')}><span className="shop-dashboard-card-icon"><Plus aria-hidden="true" /></span><span className="shop-dashboard-card-copy"><strong>Add Vehicle</strong><small>Create a listing with pricing, specifications, and photos.</small></span><ArrowUpRight className="shop-dashboard-card-arrow" aria-hidden="true" /></button>
-            <button className="shop-dashboard-card shop-dashboard-card-manage" type="button" onClick={() => setDashboardView('manage')}><span className="shop-dashboard-card-icon"><CarFront aria-hidden="true" /></span><span className="shop-dashboard-card-copy"><strong>Manage Vehicles</strong><small>Update availability, photos, and details across your fleet.</small></span><ArrowUpRight className="shop-dashboard-card-arrow" aria-hidden="true" /></button>
-            <button className="shop-dashboard-card shop-dashboard-card-bookings" type="button" onClick={() => setDashboardView('bookings')}><span className="shop-dashboard-card-icon"><CalendarClock aria-hidden="true" /></span><span className="shop-dashboard-card-copy"><strong>Track Vehicles &amp; Bookings</strong><small>Review requests, active rentals, upcoming trips, and history.</small></span><ArrowUpRight className="shop-dashboard-card-arrow" aria-hidden="true" /></button>
-          </div>
+          <OwnerBookingManager accessToken={accessToken} onAddVehicle={() => setDashboardView('add')} onManageVehicles={() => setDashboardView('manage')} />
         </>}
         {approved && !profileMode && !isEditing && dashboardView === 'add' && <VehicleManager key="add" accessToken={accessToken} navigate={navigate} initialMode="add" onBack={() => setDashboardView('overview')} />}
         {approved && !profileMode && !isEditing && dashboardView === 'manage' && <VehicleManager key="manage" accessToken={accessToken} navigate={navigate} initialMode="manage" onBack={() => setDashboardView('overview')} />}
@@ -216,7 +222,7 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
           {approved && profileMode && <div className="shop-form-heading"><p className="shop-eyebrow">BUSINESS DETAILS</p><h2>Edit shop profile</h2></div>}
           <div className={`shop-application-layout${profileMode ? ' shop-profile-layout' : ''}`}>
             <div className="shop-application-form-column">
-              <form className="shop-form" onSubmit={saveShop}><ShopFields form={form} onChange={onChange} /><div className="shop-form-actions"><button className="shop-submit" type="submit" disabled={saving}>{saving ? 'Saving…' : shop?.approval_status === 'rejected' ? 'Resubmit application' : shop ? 'Save application details' : 'Submit for approval'}</button>{approved && <button className="shop-edit-cancel" type="button" onClick={() => { setForm({ shop_name: shop.shop_name, contact_number: shop.contact_number, address: shop.address, business_registration_number: shop.business_registration_number, business_registration_details: shop.business_registration_details || '' }); setIsEditing(false) }}>Cancel</button>}</div></form>
+              <form className="shop-form" onSubmit={saveShop}><ShopFields form={form} onChange={onChange} /><div className="shop-form-actions"><button className="shop-submit" type="submit" disabled={saving}>{saving ? <><span className="button-spinner" aria-hidden="true" /> Saving…</> : shop?.approval_status === 'rejected' ? 'Resubmit application' : shop ? 'Save application details' : 'Submit for approval'}</button>{approved && <button className="shop-edit-cancel" type="button" disabled={saving} onClick={() => { setForm({ shop_name: shop.shop_name, contact_number: shop.contact_number, address: shop.address, business_registration_number: shop.business_registration_number, business_registration_details: shop.business_registration_details || '' }); setIsEditing(false) }}>Cancel</button>}</div></form>
               {shop?.review_notes && <p className="shop-review-details"><strong>Administrator notes:</strong> {shop.review_notes}</p>}
             </div>
             {!profileMode && <aside className="shop-partner-info">

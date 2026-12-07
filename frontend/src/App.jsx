@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google'
 import LandingPage from './pages/LandingPage.jsx'
 import ShopPortal from './pages/ShopPortal.jsx'
@@ -77,6 +77,8 @@ function AuthInput({ id, label, icon, type = 'text', value, onChange, onBlur, au
 }
 
 function GoogleAuthControl({ configured, onAuthenticated, onVerificationRequired, onError }) {
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const requestActive = useRef(false)
   if (!configured) {
     return <p className="google-unavailable" role="status">Set VITE_GOOGLE_CLIENT_ID to enable Google sign-in.</p>
   }
@@ -86,10 +88,13 @@ function GoogleAuthControl({ configured, onAuthenticated, onVerificationRequired
       shape="rectangular"
       width="400"
       onSuccess={async ({ credential }) => {
+        if (requestActive.current) return
         if (!credential) {
           onError('Google did not return a sign-in credential.')
           return
         }
+        requestActive.current = true
+        setIsSubmitting(true)
         try {
           const data = await authRequest('google/', {
             method: 'POST',
@@ -100,10 +105,14 @@ function GoogleAuthControl({ configured, onAuthenticated, onVerificationRequired
           else onAuthenticated(data)
         } catch (error) {
           onError(error.message)
+        } finally {
+          requestActive.current = false
+          setIsSubmitting(false)
         }
       }}
-      onError={() => onError('Google sign-in failed. Please try again.')}
+      onError={() => { if (!requestActive.current) onError('Google sign-in failed. Please try again.') }}
     />
+    {isSubmitting && <p className="auth-action-status" role="status"><span className="button-spinner" aria-hidden="true" /> Signing in with Google…</p>}
   </div>
 }
 
@@ -116,14 +125,12 @@ function AuthLayout({ children }) {
         <footer className="auth-footer">© {copyrightYear} RideShareX. All rights reserved.</footer>
       </section>
       <aside className="motion-side" aria-label="About RideShareX">
-        <svg className="dial-mark" viewBox="0 0 720 720" fill="none" aria-hidden="true">
-          {[330, 270, 210, 150].map((radius) => <circle key={radius} cx="360" cy="360" r={radius} />)}
-          <g className="dial-ticks">
-            {Array.from({ length: 49 }, (_, index) => index * 7.5).map((angle, index) => (
-              <line key={angle} x1="360" y1={index % 4 === 0 ? 14 : 26} x2="360" y2="40" transform={`rotate(${angle} 360 360)`} />
-            ))}
-          </g>
-          <path className="dial-accent" d="M30 360A330 330 0 0 0 360 690" />
+        <svg className="route-art" viewBox="0 0 780 900" fill="none" aria-hidden="true">
+          <path className="route-outline" d="M590 -40C438 92 715 190 516 332S660 550 464 690 451 842 310 950" />
+          <path className="route-road" d="M590 -40C438 92 715 190 516 332S660 550 464 690 451 842 310 950" />
+          <path className="route-center" d="M590 -40C438 92 715 190 516 332S660 550 464 690 451 842 310 950" />
+          <circle className="route-stop" cx="590" cy="-12" r="13" />
+          <circle className="route-stop route-stop-end" cx="310" cy="930" r="13" />
         </svg>
         <div className="panel-brand"><BrandMark inverse /></div>
         <div className="motion-content">
@@ -395,6 +402,7 @@ function GoogleRegistration({ challenge, onAuthenticated, onCancel }) {
   const [otp, setOtp] = useState('')
   const [notice, setNotice] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isResending, setIsResending] = useState(false)
   const [resendSeconds, setResendSeconds] = useState(challenge.resend_after || 0)
   const passwordValid = getPasswordChecks(password).every((check) => check.valid)
 
@@ -423,6 +431,8 @@ function GoogleRegistration({ challenge, onAuthenticated, onCancel }) {
   }
 
   async function resendCode() {
+    if (isResending || resendSeconds > 0) return
+    setIsResending(true)
     setNotice('')
     try {
       const data = await authRequest('google/resend/', {
@@ -435,6 +445,8 @@ function GoogleRegistration({ challenge, onAuthenticated, onCancel }) {
     } catch (error) {
       if (error.retryAfter) setResendSeconds(error.retryAfter)
       setNotice(error.message)
+    } finally {
+      setIsResending(false)
     }
   }
 
@@ -448,8 +460,8 @@ function GoogleRegistration({ challenge, onAuthenticated, onCancel }) {
       <AuthInput id="google-registration-otp" label="Email verification code" icon="lock" type="text" value={otp} onChange={(event) => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} autoComplete="one-time-code" placeholder="6-digit code" />
       <div className="google-resend-row">
         <span>Code expires in 5 minutes.</span>
-        <button className="text-link" type="button" onClick={resendCode} disabled={resendSeconds > 0}>
-          {resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend code'}
+        <button className="text-link" type="button" onClick={resendCode} disabled={resendSeconds > 0 || isResending}>
+          {isResending ? 'Sending code…' : resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend code'}
         </button>
       </div>
       <button className="primary-button" type="submit" disabled={!name.trim() || !passwordValid || otp.length !== 6 || isSubmitting}>
@@ -510,6 +522,7 @@ function EmailOtpVerification({ challenge, onAuthenticated, onCancel }) {
   const [passwordError, setPasswordError] = useState('')
   const [notice, setNotice] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isResending, setIsResending] = useState(false)
   const [resendSeconds, setResendSeconds] = useState(challenge.resend_after || 60)
   const isPasswordReset = challenge.purpose === 'password_reset'
   const passwordValid = getPasswordChecks(password).every((check) => check.valid)
@@ -550,6 +563,8 @@ function EmailOtpVerification({ challenge, onAuthenticated, onCancel }) {
   }
 
   async function resendCode() {
+    if (isResending || resendSeconds > 0) return
+    setIsResending(true)
     setNotice('')
     try {
       const data = await authRequest('otp/resend/', {
@@ -562,6 +577,8 @@ function EmailOtpVerification({ challenge, onAuthenticated, onCancel }) {
     } catch (error) {
       if (error.retryAfter) setResendSeconds(error.retryAfter)
       setNotice(error.message)
+    } finally {
+      setIsResending(false)
     }
   }
 
@@ -580,8 +597,8 @@ function EmailOtpVerification({ challenge, onAuthenticated, onCancel }) {
       </>}
       <div className="google-resend-row">
         <span>Code expires in 5 minutes.</span>
-        <button className="text-link" type="button" onClick={resendCode} disabled={resendSeconds > 0}>
-          {resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend code'}
+        <button className="text-link" type="button" onClick={resendCode} disabled={resendSeconds > 0 || isResending}>
+          {isResending ? 'Sending code…' : resendSeconds > 0 ? `Resend in ${resendSeconds}s` : 'Resend code'}
         </button>
       </div>
       <button className="primary-button" type="submit" disabled={otp.length !== 6 || (isPasswordReset && (!passwordValid || !confirmPassword)) || isSubmitting}>

@@ -129,6 +129,8 @@
 .shop-review-details { padding: 13px 15px; color: #65717d; background: #f4f5f3; font-size: 12px; line-height: 1.6; }
 .shop-review-actions { display: flex; gap: 10px; margin-top: 20px; }
 .shop-reject { border: 1px solid #e4c9c4; color: #8f352d; background: #fff; }
+.shop-reject .button-spinner, .vehicle-delete-actions .button-spinner { border-color: rgb(143 53 45 / 28%); border-top-color: #8f352d; }
+.shop-approve:disabled, .shop-reject:disabled { opacity: .65; cursor: wait; }
 .shop-error, .shop-notice { margin: 18px 0 0; padding: 13px; font-size: 12px; line-height: 1.5; }
 .shop-error { color: #8f352d; background: #fff1ee; }
 .shop-notice { color: #315d57; background: #edf5f0; }
@@ -195,7 +197,11 @@
 .managed-vehicle-card-actions a { grid-column: 1 / -1; color: #69756f; background: #f7f7f2; }
 .managed-vehicle-card-actions a:hover { border-color: #bdcfc2; color: #31594e; background: #edf3ed; }
 .vehicle-modal-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; align-items: center; justify-items: center; padding: 20px; overflow-y: auto; background: rgb(14 25 23 / 58%); backdrop-filter: blur(4px); }
-.vehicle-editor-modal, .vehicle-delete-dialog { width: min(100%, 720px); max-height: min(92vh, 900px); overflow: auto; border: 1px solid #e4e9e3; border-radius: 16px; background: #fffefa; box-shadow: 0 24px 70px rgb(12 23 21 / 28%); }
+.vehicle-editor-modal, .vehicle-delete-dialog { position: relative; width: min(100%, 720px); max-height: min(92vh, 900px); overflow: auto; border: 1px solid #e4e9e3; border-radius: 16px; background: #fffefa; box-shadow: 0 24px 70px rgb(12 23 21 / 28%); }
+.vehicle-saving-overlay { position: absolute; z-index: 4; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; color: #24372e; background: rgb(255 254 250 / 90%); text-align: center; }
+.vehicle-saving-overlay strong { font-size: 14px; }
+.vehicle-saving-overlay > span:last-child { color: #65766b; font-size: 11px; }
+.vehicle-saving-overlay .vehicle-loading-spinner { width: 30px; height: 30px; border-width: 3px; }
 .vehicle-editor-modal-header { position: sticky; z-index: 1; top: 0; display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; padding: 23px 25px 18px; border-bottom: 1px solid #e9ede7; background: #fffefa; }
 .vehicle-editor-modal-header .shop-eyebrow { margin-bottom: 6px; }
 .vehicle-editor-modal-header h3 { margin: 0; color: #172c40; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 22px; }
@@ -251,6 +257,8 @@
 .owner-booking-refresh { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid #d9e0d9; border-radius: 50%; color: #31594e; background: #fff; cursor: pointer; }
 .owner-booking-refresh:hover { background: #edf3ed; }
 .owner-booking-refresh svg { width: 17px; height: 17px; }
+.owner-booking-refresh:disabled { opacity: .65; cursor: wait; }
+.owner-booking-refresh .button-spinner { width: 15px; height: 15px; border-color: rgb(49 89 78 / 25%); border-top-color: #31594e; }
 .owner-booking-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 32px; }
 .owner-booking-stats article { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 14px; border: 1px solid #e3e8e1; border-radius: 10px; background: #fffefa; }
 .owner-booking-stats article > span { display: grid; flex: 0 0 36px; width: 36px; height: 36px; place-items: center; border-radius: 11px; color: #31594e; background: #eaf1e8; }
@@ -294,6 +302,7 @@
 .owner-booking-actions button:hover:not(:disabled) { background: #eaf1e8; }
 .owner-booking-actions button svg { width: 13px; height: 13px; }
 .owner-booking-actions .owner-booking-reject { border-color: #ead6d1; color: #944c40; background: #fff9f7; }
+.owner-booking-actions .owner-booking-reject .button-spinner { border-color: rgb(148 76 64 / 25%); border-top-color: #944c40; }
 .owner-booking-actions .owner-booking-reject:hover:not(:disabled) { background: #fff0eb; }
 .owner-booking-actions button:disabled { opacity: .6; cursor: wait; }
 .owner-booking-empty { display: flex; min-height: 52px; align-items: center; gap: 8px; margin: 0; padding: 13px 15px; border: 1px dashed #d6dfd5; border-radius: 8px; color: #77847c; background: #fbfbf7; font-size: 11px; }
@@ -346,3 +355,98 @@
 }
 
 @media (max-width: 760px) { .owner-booking-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Compact, action-first shop dashboard */
+.shop-portal-content:has(.owner-booking-manager) { width: min(calc(100% - 40px), 1120px); padding-top: 110px; }
+.owner-booking-manager { margin-top: 0; }
+.owner-booking-page-heading { margin-bottom: 18px; }
+.owner-booking-title-row { min-height: 46px; }
+.owner-booking-title-row h2 { font-size: clamp(23px, 3vw, 29px); letter-spacing: -.035em; }
+.owner-booking-header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.owner-booking-shortcut { display: inline-flex; min-height: 38px; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; border: 1px solid #d9e0d9; border-radius: 7px; color: #31594e; background: #fffefa; font: inherit; font-size: 10px; font-weight: 650; cursor: pointer; transition: background-color .18s ease, border-color .18s ease; }
+.owner-booking-shortcut:hover { border-color: #a9c1b0; background: #edf3ed; }
+.owner-booking-shortcut svg { width: 15px; height: 15px; }
+.owner-booking-shortcut-primary { border-color: #31594e; color: #fff; background: #31594e; }
+.owner-booking-shortcut-primary:hover { border-color: #24483f; color: #fff; background: #24483f; }
+.owner-booking-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 22px; }
+.owner-booking-stats article { padding: 13px 15px; border-radius: 11px; box-shadow: 0 3px 12px rgb(20 33 38 / 3%); }
+.owner-booking-stats article > span { flex-basis: 34px; width: 34px; height: 34px; border-radius: 10px; }
+.owner-booking-stats strong { font-size: 19px; line-height: 1.1; }
+.owner-booking-stats small { font-size: 10px; }
+.owner-booking-priority { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; }
+.owner-booking-section { min-width: 0; margin: 0; padding: 16px; border: 1px solid #e2e8e0; border-radius: 12px; background: #fffefa; box-shadow: 0 4px 16px rgb(20 33 38 / 4%); }
+.owner-booking-section-requests { border-top: 3px solid #668e70; }
+.owner-booking-section-payments { border-top: 3px solid #b39a54; }
+.owner-booking-section-heading { min-height: 32px; margin-bottom: 10px; padding: 0 0 10px; }
+.owner-booking-section-heading h3 { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.owner-booking-section-heading h3 svg { width: 16px; height: 16px; color: #5d806a; }
+.owner-booking-section-payments .owner-booking-section-heading h3 svg { color: #9b8245; }
+.owner-booking-section-heading > span { display: inline-grid; min-width: 25px; height: 25px; place-items: center; border-radius: 8px; color: #6f5d2f; background: #f6f0dd; font-size: 10px; }
+.owner-booking-list { gap: 9px; }
+.owner-booking-card { grid-template-columns: 116px minmax(0, 1fr); border-radius: 9px; }
+.owner-booking-photo { min-height: 134px; }
+.owner-booking-body { padding: 12px; }
+.owner-booking-heading h4 { font-size: 13px; }
+.owner-booking-customer, .owner-booking-dates { font-size: 10px; }
+.owner-booking-customer { margin-top: 8px; }
+.owner-booking-payment { display: flex; align-items: center; gap: 5px; margin: 8px 0 0; color: #61746a; font-size: 9px; line-height: 1.45; overflow-wrap: anywhere; }
+.owner-booking-payment svg { flex: 0 0 auto; width: 13px; height: 13px; color: #6f9f92; }
+.owner-booking-secondary { margin-top: 20px; overflow: hidden; border: 1px solid #e2e8e0; border-radius: 12px; background: #fffefa; }
+.owner-booking-tabs { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px; border-bottom: 1px solid #e8ede6; background: #fafbf7; }
+.owner-booking-tabs button { display: inline-flex; min-height: 36px; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; border: 1px solid transparent; border-radius: 7px; color: #6a786f; background: transparent; font: inherit; font-size: 10px; font-weight: 650; cursor: pointer; }
+.owner-booking-tabs button svg { width: 14px; height: 14px; }
+.owner-booking-tabs button:hover { color: #31594e; background: #f0f4ee; }
+.owner-booking-tabs button.is-selected { border-color: #d8e4d9; color: #31594e; background: #eaf1e8; }
+.owner-booking-tab-panel { padding: 12px; }
+.owner-booking-empty { min-height: 42px; padding: 10px 12px; border: 0; border-radius: 7px; background: #f7f8f4; font-size: 10px; }
+.owner-booking-manager > .shop-empty { margin: 0; padding: 18px; border-radius: 9px; font-size: 11px; }
+.owner-booking-loading { margin: 0; padding: 14px 0; color: #718078; font-size: 11px; }
+@media (max-width: 800px) {
+  .owner-booking-priority { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .shop-portal-content:has(.owner-booking-manager) { width: min(calc(100% - 28px), 1120px); padding-top: 88px; }
+  .owner-booking-title-row { align-items: flex-start; }
+  .owner-booking-header-actions { flex-wrap: wrap; }
+  .owner-booking-shortcut { min-width: 38px; min-height: 36px; padding: 0 9px; font-size: 9px; }
+  .owner-booking-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 15px; }
+  .owner-booking-stats article { gap: 8px; padding: 10px; }
+  .owner-booking-stats article > span { flex-basis: 29px; width: 29px; height: 29px; }
+  .owner-booking-stats strong { font-size: 17px; }
+  .owner-booking-stats small { font-size: 9px; }
+  .owner-booking-section { padding: 12px; }
+  .owner-booking-card { grid-template-columns: 88px minmax(0, 1fr); }
+  .owner-booking-photo { min-height: 130px; }
+  .owner-booking-body { padding: 10px; }
+  .owner-booking-heading { flex-wrap: wrap; }
+  .owner-booking-tabs button { flex: 1 1 auto; padding-inline: 8px; font-size: 9px; }
+}
+
+/* Give the inventory grid room for five cards across on desktop. */
+.shop-portal-content:has(.vehicle-manager) { width: min(calc(100% - 48px), 1480px); padding-top: 108px; }
+.vehicle-manager { margin-top: 0; }
+.managed-vehicle-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+.managed-vehicle-card-image { height: 176px; }
+.managed-vehicle-card-body { padding: 13px; }
+.managed-vehicle-card-title { gap: 8px; }
+.managed-vehicle-card-title p { overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.managed-vehicle-card-title h3 { font-size: 15px; }
+.managed-vehicle-price strong { font-size: 14px; }
+.managed-vehicle-description { margin: 9px 0 10px; font-size: 10px; }
+.managed-vehicle-specs { gap: 6px 9px; padding: 8px 0; }
+.managed-vehicle-card-actions { gap: 6px; margin-top: 10px; }
+@media (max-width: 1200px) {
+  .managed-vehicle-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+}
+@media (max-width: 950px) {
+  .managed-vehicle-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .shop-portal-content:has(.vehicle-manager) { width: min(calc(100% - 28px), 1480px); padding-top: 88px; }
+  .managed-vehicle-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .managed-vehicle-card-image { height: 155px; }
+}
+@media (max-width: 460px) {
+  .managed-vehicle-grid { grid-template-columns: minmax(0, 1fr); }
+  .managed-vehicle-card-image { height: 210px; }
+}

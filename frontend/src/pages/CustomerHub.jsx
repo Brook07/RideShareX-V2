@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CalendarClock, CarFront, Check, Clock3, LayoutDashboard, LogOut, Bell, ArrowLeft } from 'lucide-react'
 import NotificationBell from '../components/NotificationBell.jsx'
 import './CustomerHub.css'
@@ -34,6 +34,8 @@ export default function CustomerHub({ user, accessToken, path, navigate, onLogou
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(null)
   const [payments, setPayments] = useState([])
+  const actionInFlight = useRef(false)
+  const notificationInFlight = useRef(null)
   const load = useCallback(async () => {
     try {
       const headers = { Authorization: `Bearer ${accessToken}` }
@@ -72,20 +74,32 @@ export default function CustomerHub({ user, accessToken, path, navigate, onLogou
   if (path === '/bookings') list = bookings
 
   async function cancel(booking) {
+    if (actionInFlight.current) return
+    actionInFlight.current = true
     setBusy(booking.id); setNotice(''); setError('')
     try {
       const response = await fetch(`/api/bookings/${booking.id}/cancel/`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: '{}' })
       const data = await response.json(); if (!response.ok) throw new Error(message(data))
       setNotice('Your booking was cancelled.'); await load()
-    } catch (requestError) { setError(requestError.message) } finally { setBusy(null) }
+    } catch (requestError) { setError(requestError.message) } finally { actionInFlight.current = false; setBusy(null) }
   }
   async function markRead(item) {
-    if (item.is_read) return
-    const response = await fetch(`/api/bookings/notifications/${item.id}/read/`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } })
-    if (response.ok) { setNotifications((all) => all.map((n) => n.id === item.id ? { ...n, is_read: true } : n)); setUnread((n) => Math.max(0, n - 1)) }
+    if (item.is_read) return true
+    if (notificationInFlight.current !== null) return false
+    notificationInFlight.current = item.id
+    setBusy(`notification-${item.id}`)
+    try {
+      const response = await fetch(`/api/bookings/notifications/${item.id}/read/`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(message(data))
+      setNotifications((all) => all.map((n) => n.id === item.id ? { ...n, is_read: true } : n)); setUnread((n) => Math.max(0, n - 1))
+      return true
+    } catch (requestError) { setError(requestError.message); return false } finally { notificationInFlight.current = null; setBusy(null) }
   }
 
   async function checkout(booking) {
+    if (actionInFlight.current) return
+    actionInFlight.current = true
     setBusy(booking.id); setError(''); setNotice('')
     try {
       const response = await fetch(`/api/payments/bookings/${booking.id}/esewa/checkout/`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: '{}' })
@@ -93,17 +107,19 @@ export default function CustomerHub({ user, accessToken, path, navigate, onLogou
       const form = document.createElement('form'); form.method = 'POST'; form.action = data.checkout_url
       Object.entries(data.fields).forEach(([name, value]) => { const input = document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = value; form.appendChild(input) })
       document.body.appendChild(form); form.submit()
-    } catch (requestError) { setError(requestError.message); setBusy(null) }
+    } catch (requestError) { setError(requestError.message); setBusy(null); actionInFlight.current = false }
   }
 
   async function verifyPayment(payment) {
+    if (actionInFlight.current) return
+    actionInFlight.current = true
     setBusy(payment.booking_id); setError(''); setNotice('Checking payment with eSewa…')
     try {
       const response = await fetch(`/api/payments/${payment.id}/verify/`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: '{}' })
       const data = await response.json(); if (!response.ok) throw new Error(message(data))
       setNotice(data.booking_confirmed ? 'Payment verified and booking confirmed.' : data.payment.status === 'FAILED' ? 'eSewa reports that payment failed.' : 'Payment is still being verified. Please check again shortly.')
       await load()
-    } catch (requestError) { setError(requestError.message) } finally { setBusy(null) }
+    } catch (requestError) { setError(requestError.message) } finally { actionInFlight.current = false; setBusy(null) }
   }
 
   const latestPayment = (bookingId) => payments.find((payment) => payment.booking_id === bookingId)
@@ -117,7 +133,7 @@ export default function CustomerHub({ user, accessToken, path, navigate, onLogou
           <div className="hub-stats">{[['Total bookings', summary?.total], ['Upcoming rentals', summary?.upcoming], ['Active rentals', summary?.active], ['Completed', summary?.completed], ['Pending requests', summary?.pending], ['Awaiting payment', summary?.awaiting_payment]].map(([label, value]) => <article key={label}><span>{label}</span><strong>{value ?? 0}</strong></article>)}</div>
           <h2>Upcoming confirmed rentals</h2>{renderBookings(bookings.filter((b) => b.status === 'confirmed' && new Date(b.starts_at) > new Date()).slice(0, 3), navigate, cancel, busy)}
           <a className="hub-more" href="/bookings" onClick={(e) => navigate(e, '/bookings')}>View all bookings →</a>
-        </> : path === '/payments' ? <PaymentHistory payments={payments} navigate={navigate} onVerify={verifyPayment} busy={busy} /> : path === '/notifications' ? <div className="hub-notifications">{notifications.length ? notifications.map((item) => <button key={item.id} className={item.is_read ? '' : 'unread'} onClick={() => { void markRead(item); navigate(null, `/bookings/${item.booking_id}`) }}><span><strong>{item.title}</strong><small>{item.message}</small><time>{date(item.created_at)}</time></span><ArrowLeft size={16} /></button>) : <p className="hub-empty">You have no notifications yet.</p>}</div>
+        </> : path === '/payments' ? <PaymentHistory payments={payments} navigate={navigate} onVerify={verifyPayment} busy={busy} /> : path === '/notifications' ? <div className="hub-notifications">{notifications.length ? notifications.map((item) => <button key={item.id} className={item.is_read ? '' : 'unread'} disabled={busy === `notification-${item.id}`} onClick={async () => { if (await markRead(item)) navigate(null, `/bookings/${item.booking_id}`) }}>{busy === `notification-${item.id}` ? 'Opening…' : <><span><strong>{item.title}</strong><small>{item.message}</small><time>{date(item.created_at)}</time></span><ArrowLeft size={16} /></>}</button>) : <p className="hub-empty">You have no notifications yet.</p>}</div>
           : detail ? <article className="hub-detail"><button className="hub-back" onClick={(e) => navigate(e, '/bookings')}><ArrowLeft size={16} /> All bookings</button><div className="hub-detail-vehicle">{detail.vehicle.image ? <img src={detail.vehicle.image} alt="" /> : <CarFront />}<div><small>{detail.shop_name}</small><h2>{detail.vehicle.brand} {detail.vehicle.name}</h2><span className={`hub-status status-${detail.status}`}>{bookingStatusLabel(detail)}</span></div></div><dl><div><dt>Booking reference</dt><dd>#{detail.id}</dd></div><div><dt>Pickup</dt><dd>{date(detail.starts_at)}</dd></div><div><dt>Return</dt><dd>{date(detail.ends_at)}</dd></div><div><dt>Rental duration</dt><dd>{detail.duration_units} {detail.vehicle.pricing_unit}{detail.duration_units === 1 ? '' : 's'}</dd></div><div><dt>Rate</dt><dd>{money(detail.vehicle.daily_price)} / {detail.vehicle.pricing_unit}</dd></div><div><dt>Total price</dt><dd>{money(detail.quoted_price)}</dd></div>{detail.payment_expires_at && detail.status === 'approved' && <div><dt>Payment deadline</dt><dd>{date(detail.payment_expires_at)}</dd></div>}{detail.payment_status && <div><dt>Payment status</dt><dd>{paymentStatusLabel(detail.payment_status)}</dd></div>}{detail.payment_reference && <div><dt>Transaction reference</dt><dd>{detail.payment_reference}</dd></div>}{detail.payment_verified_at && <div><dt>Paid on</dt><dd>{date(detail.payment_verified_at)}</dd></div>}<div><dt>Requested</dt><dd>{date(detail.created_at)}</dd></div></dl><div className="hub-timeline"><strong>Booking timeline</strong><span className="done">Request submitted · {date(detail.created_at)}</span>{detail.responded_at && <span className="done">Shop response · {date(detail.responded_at)}</span>}{detail.status === 'approved' && detail.payment_expires_at && <span>Payment required by {date(detail.payment_expires_at)}</span>}{detail.cancelled_at && <span className="done">Cancelled · {date(detail.cancelled_at)}</span>}{detail.status === 'ongoing' && <span className="done">Rental in progress</span>}{detail.status === 'completed' && <span className="done">Rental completed</span>}</div>{detail.owner_response_note && <p>{detail.owner_response_note}</p>}{detail.payment_can_start && <div className="hub-payment-actions">{(!latestPayment(detail.id) || ['FAILED', 'EXPIRED'].includes(latestPayment(detail.id).status)) && <button className="hub-pay-button" disabled={busy === detail.id} onClick={() => checkout(detail)}>{busy === detail.id ? 'Connecting…' : 'Pay with eSewa'}</button>}{latestPayment(detail.id) && !['FAILED', 'EXPIRED', 'SUCCESS'].includes(latestPayment(detail.id).status) && <button disabled={busy === detail.id} onClick={() => verifyPayment(latestPayment(detail.id))}>Check payment status</button>}</div>}{latestPayment(detail.id) && ['PENDING', 'VERIFICATION_REQUIRED', 'EXPIRED'].includes(latestPayment(detail.id).status) && !detail.payment_can_start && <button className="hub-payment-actions" disabled={busy === detail.id} onClick={() => verifyPayment(latestPayment(detail.id))}>Check payment status</button>}{detail.can_cancel && <button className="hub-cancel" disabled={busy === detail.id} onClick={() => cancel(detail)}>{busy === detail.id ? 'Cancelling…' : 'Cancel booking'}</button>}</article>
           : <>{path === '/bookings' && <label className="hub-filter">Filter by status <select onChange={(e) => { const value = e.target.value; document.querySelectorAll('[data-status]').forEach((el) => { el.hidden = Boolean(value) && el.dataset.status !== value }) }}><option value="">All statuses</option>{['pending', 'approved', 'confirmed', 'ongoing', 'completed', 'rejected', 'cancelled', 'expired'].map((s) => <option key={s}>{s}</option>)}</select></label>}{renderBookings(list, navigate, cancel, busy, checkout, latestPayment, verifyPayment)}</>}
       </section>

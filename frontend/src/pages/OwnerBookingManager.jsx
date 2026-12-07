@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, CalendarClock, CarFront, Check, Clock3, History, RotateCw, UsersRound, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, CalendarClock, CarFront, Check, Clock3, CreditCard, History, Plus, RotateCw, UsersRound, X } from 'lucide-react'
 
 function formatDate(value) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
@@ -13,13 +13,17 @@ function requestError(data) {
   return data.detail || Object.values(data).flat().find((value) => typeof value === 'string') || 'The request could not be completed.'
 }
 
-export default function OwnerBookingManager({ accessToken, onBack }) {
+export default function OwnerBookingManager({ accessToken, onBack, onAddVehicle, onManageVehicles }) {
   const [bookings, setBookings] = useState([])
   const [vehicles, setVehicles] = useState([])
   const [loading, setLoading] = useState(true)
+  const [dashboardLoaded, setDashboardLoaded] = useState(false)
   const [busyId, setBusyId] = useState(null)
+  const [busyAction, setBusyAction] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [selectedTab, setSelectedTab] = useState('active')
+  const responseInFlight = useRef(false)
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -36,6 +40,7 @@ export default function OwnerBookingManager({ accessToken, onBack }) {
       if (!vehicleResponse.ok) throw new Error(requestError(vehicleData))
       setBookings(bookingData)
       setVehicles(vehicleData)
+      setDashboardLoaded(true)
       setError('')
     } catch (requestFailure) {
       setError(requestFailure.message)
@@ -54,7 +59,10 @@ export default function OwnerBookingManager({ accessToken, onBack }) {
   const availableVehicles = vehicles.filter((vehicle) => vehicle.is_available && vehicle.is_active).length
 
   async function respondToRequest(booking, action) {
+    if (responseInFlight.current) return
+    responseInFlight.current = true
     setBusyId(booking.id)
+    setBusyAction(action)
     setError('')
     setNotice('')
     try {
@@ -71,7 +79,9 @@ export default function OwnerBookingManager({ accessToken, onBack }) {
       setError(requestFailure.message)
       await loadDashboard()
     } finally {
+      responseInFlight.current = false
       setBusyId(null)
+      setBusyAction('')
     }
   }
 
@@ -90,22 +100,40 @@ export default function OwnerBookingManager({ accessToken, onBack }) {
         {booking.customer_note && <p className="owner-booking-note">“{booking.customer_note}”</p>}
         {booking.status === 'pending' && <p className="owner-booking-expiry"><Clock3 aria-hidden="true" /> Request expires {formatDate(booking.expires_at)}</p>}
         {booking.status === 'approved' && booking.payment_expires_at && <p className="owner-booking-expiry"><Clock3 aria-hidden="true" /> Payment due {formatDate(booking.payment_expires_at)}</p>}
-        {booking.payment_status && <p className="owner-booking-expiry">Payment: {booking.payment_status === 'SUCCESS' ? 'Paid' : booking.payment_status.replaceAll('_', ' ').toLowerCase()}{booking.payment_amount ? ` · ${money(booking.payment_amount)}` : ''}{booking.payment_reference ? ` · Ref ${booking.payment_reference}` : ''}</p>}
-        {actions && booking.status === 'pending' && <div className="owner-booking-actions"><button type="button" className="owner-booking-accept" onClick={() => respondToRequest(booking, 'accept')} disabled={busyId === booking.id}>{busyId === booking.id ? 'Please wait…' : <><Check aria-hidden="true" /> Accept</>}</button><button type="button" className="owner-booking-reject" onClick={() => respondToRequest(booking, 'reject')} disabled={busyId === booking.id}>{busyId === booking.id ? 'Please wait…' : <><X aria-hidden="true" /> Decline</>}</button></div>}
+        {booking.payment_status && <p className="owner-booking-payment"><CreditCard aria-hidden="true" />{booking.payment_status === 'SUCCESS' ? 'Paid' : booking.payment_status.replaceAll('_', ' ').toLowerCase()}{booking.payment_amount ? ` · ${money(booking.payment_amount)}` : ''}{booking.payment_reference ? ` · Ref ${booking.payment_reference}` : ''}</p>}
+        {actions && booking.status === 'pending' && <div className="owner-booking-actions"><button type="button" className="owner-booking-accept" onClick={() => respondToRequest(booking, 'accept')} disabled={busyId === booking.id}>{busyId === booking.id && busyAction === 'accept' ? <><span className="button-spinner" aria-hidden="true" /> Accepting…</> : <><Check aria-hidden="true" /> Accept</>}</button><button type="button" className="owner-booking-reject" onClick={() => respondToRequest(booking, 'reject')} disabled={busyId === booking.id}>{busyId === booking.id && busyAction === 'reject' ? <><span className="button-spinner" aria-hidden="true" /> Declining…</> : <><X aria-hidden="true" /> Decline</>}</button></div>}
       </div>
     </article>
   }
 
+  const selectedBookings = selectedTab === 'active' ? activeRentals : selectedTab === 'upcoming' ? upcoming : history
+  const tabs = [
+    { id: 'active', label: 'Active rentals', icon: CarFront },
+    { id: 'upcoming', label: 'Upcoming', icon: CalendarClock },
+    { id: 'history', label: 'History', icon: History },
+  ]
+
   return <section className="owner-booking-manager">
-    <div className="owner-booking-page-heading"><button type="button" className="owner-booking-back" onClick={onBack}><ArrowLeft aria-hidden="true" /> Shop dashboard</button><p className="shop-eyebrow">OPERATIONS OVERVIEW</p><div className="owner-booking-title-row"><div><h2>Vehicles &amp; bookings</h2><p>Respond to requests and keep track of every rental.</p></div><button type="button" className="owner-booking-refresh" onClick={() => { setLoading(true); void loadDashboard() }} aria-label="Refresh bookings"><RotateCw aria-hidden="true" /></button></div></div>
+    <div className="owner-booking-page-heading">
+      {onBack && <button type="button" className="owner-booking-back" onClick={onBack}><ArrowLeft aria-hidden="true" /> Shop dashboard</button>}
+      <div className="owner-booking-title-row"><div><h2>{onBack ? 'Bookings' : 'Shop dashboard'}</h2></div><div className="owner-booking-header-actions">
+        {onAddVehicle && <button type="button" className="owner-booking-shortcut owner-booking-shortcut-primary" onClick={onAddVehicle}><Plus aria-hidden="true" />Add vehicle</button>}
+        {onManageVehicles && <button type="button" className="owner-booking-shortcut" onClick={onManageVehicles}><CarFront aria-hidden="true" />Manage vehicles</button>}
+        <button type="button" className="owner-booking-refresh" onClick={() => { setLoading(true); void loadDashboard() }} disabled={loading} aria-label="Refresh bookings">{loading ? <span className="button-spinner" aria-hidden="true" /> : <RotateCw aria-hidden="true" />}</button>
+      </div></div>
+    </div>
     {error && <p className="shop-error" role="alert">{error}</p>}{notice && <p className="shop-notice" role="status">{notice}</p>}
-    <div className="owner-booking-stats"><article><span><CarFront aria-hidden="true" /></span><div><strong>{vehicles.length}</strong><small>Total vehicles</small></div></article><article><span><Check aria-hidden="true" /></span><div><strong>{availableVehicles}</strong><small>Available to rent</small></div></article><article><span><Clock3 aria-hidden="true" /></span><div><strong>{pending.length}</strong><small>Pending requests</small></div></article><article><span><CalendarClock aria-hidden="true" /></span><div><strong>{awaitingPayment.length}</strong><small>Awaiting payment</small></div></article><article><span><Check aria-hidden="true" /></span><div><strong>{activeRentals.length + upcoming.length}</strong><small>Paid active &amp; upcoming</small></div></article></div>
-    {loading ? <p className="shop-empty" role="status">Loading your booking activity…</p> : <>
-      <section className="owner-booking-section"><div className="owner-booking-section-heading"><div><p className="shop-eyebrow">ACTION NEEDED</p><h3>Booking requests</h3></div><span>{pending.length}</span></div>{pending.length ? <div className="owner-booking-list">{pending.map((booking) => <BookingCard key={booking.id} booking={booking} actions />)}</div> : <p className="owner-booking-empty"><Clock3 aria-hidden="true" />No new booking requests right now.</p>}</section>
-      <section className="owner-booking-section"><div className="owner-booking-section-heading"><div><p className="shop-eyebrow">PAYMENT NEEDED</p><h3>Awaiting customer payment</h3></div><span>{awaitingPayment.length}</span></div>{awaitingPayment.length ? <div className="owner-booking-list">{awaitingPayment.map((booking) => <BookingCard key={booking.id} booking={booking} />)}</div> : <p className="owner-booking-empty">Approved bookings awaiting payment will appear here.</p>}</section>
-      <section className="owner-booking-section"><div className="owner-booking-section-heading"><div><p className="shop-eyebrow">ON THE ROAD</p><h3>Active rentals</h3></div><span>{activeRentals.length}</span></div>{activeRentals.length ? <div className="owner-booking-list">{activeRentals.map((booking) => <BookingCard key={booking.id} booking={booking} />)}</div> : <p className="owner-booking-empty">No vehicles are currently rented.</p>}</section>
-      <section className="owner-booking-section"><div className="owner-booking-section-heading"><div><p className="shop-eyebrow">SCHEDULED</p><h3>Upcoming rentals</h3></div><span>{upcoming.length}</span></div>{upcoming.length ? <div className="owner-booking-list">{upcoming.map((booking) => <BookingCard key={booking.id} booking={booking} />)}</div> : <p className="owner-booking-empty">No confirmed upcoming rentals.</p>}</section>
-      <section className="owner-booking-section"><div className="owner-booking-section-heading"><div><p className="shop-eyebrow">PAST ACTIVITY</p><h3>Booking history</h3></div><span><History aria-hidden="true" /> {history.length}</span></div>{history.length ? <div className="owner-booking-list">{history.map((booking) => <BookingCard key={booking.id} booking={booking} />)}</div> : <p className="owner-booking-empty">Completed, declined, cancelled, and expired requests will appear here.</p>}</section>
+    {loading && !dashboardLoaded && <p className="owner-booking-loading" role="status">Loading shop activity…</p>}
+    {dashboardLoaded && <>
+      <div className="owner-booking-stats" aria-label="Shop overview"><article><span><CarFront aria-hidden="true" /></span><div><strong>{vehicles.length}</strong><small>Total vehicles</small></div></article><article><span><Check aria-hidden="true" /></span><div><strong>{availableVehicles}</strong><small>Available vehicles</small></div></article><article><span><Clock3 aria-hidden="true" /></span><div><strong>{pending.length}</strong><small>Pending requests</small></div></article><article><span><CalendarClock aria-hidden="true" /></span><div><strong>{activeRentals.length}</strong><small>Active rentals</small></div></article></div>
+      <div className="owner-booking-priority">
+        <section className="owner-booking-section owner-booking-section-requests"><div className="owner-booking-section-heading"><h3><Clock3 aria-hidden="true" />Booking requests</h3></div>{pending.length ? <div className="owner-booking-list">{pending.map((booking) => <BookingCard key={booking.id} booking={booking} actions />)}</div> : <p className="owner-booking-empty"><Clock3 aria-hidden="true" />No new requests</p>}</section>
+        <section className="owner-booking-section owner-booking-section-payments"><div className="owner-booking-section-heading"><h3><CreditCard aria-hidden="true" />Awaiting payment</h3>{awaitingPayment.length > 0 && <span>{awaitingPayment.length}</span>}</div>{awaitingPayment.length ? <div className="owner-booking-list">{awaitingPayment.map((booking) => <BookingCard key={booking.id} booking={booking} />)}</div> : <p className="owner-booking-empty"><CreditCard aria-hidden="true" />No payments due</p>}</section>
+      </div>
+      <section className="owner-booking-secondary">
+        <div className="owner-booking-tabs" role="tablist" aria-label="Rental activity">{tabs.map(({ id, label, icon: Icon }) => <button key={id} id={`owner-booking-tab-${id}`} type="button" role="tab" aria-controls="owner-booking-tab-panel" aria-selected={selectedTab === id} className={selectedTab === id ? 'is-selected' : ''} onClick={() => setSelectedTab(id)}><Icon aria-hidden="true" />{label}</button>)}</div>
+        <div id="owner-booking-tab-panel" className="owner-booking-tab-panel" role="tabpanel" aria-labelledby={`owner-booking-tab-${selectedTab}`}>{selectedBookings.length ? <div className="owner-booking-list">{selectedBookings.map((booking) => <BookingCard key={booking.id} booking={booking} />)}</div> : <p className="owner-booking-empty">{selectedTab === 'active' ? <CarFront aria-hidden="true" /> : selectedTab === 'upcoming' ? <CalendarClock aria-hidden="true" /> : <History aria-hidden="true" />}{selectedTab === 'active' ? 'No active rentals' : selectedTab === 'upcoming' ? 'No upcoming rentals' : 'No booking history'}</p>}</div>
+      </section>
     </>}
   </section>
 }

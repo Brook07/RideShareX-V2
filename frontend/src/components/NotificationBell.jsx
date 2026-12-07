@@ -14,9 +14,12 @@ export default function NotificationBell({ accessToken, role, navigate, onSelect
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState(null)
   const rootRef = useRef(null)
+  const loadingRef = useRef(false)
+  const busyRef = useRef(null)
 
   const load = useCallback(async () => {
-    if (!accessToken) return
+    if (!accessToken || loadingRef.current) return
+    loadingRef.current = true
     setLoading(true)
     try {
       const headers = { Authorization: `Bearer ${accessToken}` }
@@ -37,6 +40,7 @@ export default function NotificationBell({ accessToken, role, navigate, onSelect
     } catch (requestError) {
       setError(requestError.message)
     } finally {
+      loadingRef.current = false
       setLoading(false)
     }
   }, [accessToken])
@@ -66,8 +70,10 @@ export default function NotificationBell({ accessToken, role, navigate, onSelect
   }, [open])
 
   async function openNotification(item) {
+    if (busyRef.current !== null) return
     setError('')
     if (!item.is_read) {
+      busyRef.current = item.id
       setBusyId(item.id)
       try {
         const readPath = item.type === 'shop_application'
@@ -82,9 +88,11 @@ export default function NotificationBell({ accessToken, role, navigate, onSelect
         setUnread((current) => Math.max(0, current - 1))
       } catch (requestError) {
         setError(requestError.message)
+        busyRef.current = null
         setBusyId(null)
         return
       }
+      busyRef.current = null
       setBusyId(null)
     }
     setOpen(false)
@@ -100,7 +108,7 @@ export default function NotificationBell({ accessToken, role, navigate, onSelect
       <Bell aria-hidden="true" />{unread > 0 && <span className="notification-bell-count">{unread > 99 ? '99+' : unread}</span>}
     </button>
     {open && <section className="notification-bell-menu" id="notification-bell-menu" aria-label="Notifications">
-      <header><div><strong>Notifications</strong><span>{unread} unread</span></div><button type="button" onClick={() => void load()} aria-label="Refresh notifications">Refresh</button></header>
+      <header><div><strong>Notifications</strong><span>{unread} unread</span></div><button type="button" onClick={() => void load()} aria-label="Refresh notifications" disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button></header>
       {error && <p className="notification-bell-error" role="alert">{error}</p>}
       {loading && !items.length ? <p className="notification-bell-state"><LoaderCircle aria-hidden="true" /> Loading notifications…</p> : items.length ? <ul>{items.slice(0, 8).map((item) => <li key={`${item.type || 'booking'}-${item.id}`}><button type="button" className={item.is_read ? '' : 'notification-unread'} disabled={busyId === item.id} onClick={() => void openNotification(item)}><span className="notification-item-icon">{busyId === item.id ? <LoaderCircle aria-hidden="true" /> : item.is_read ? <Check aria-hidden="true" /> : <Bell aria-hidden="true" />}</span><span className="notification-item-copy"><strong>{item.title}</strong><span>{item.message}</span><time>{formatTime(item.created_at)}</time></span></button></li>)}</ul> : !error ? <p className="notification-bell-state">You’re all caught up.</p> : null}
       <footer><button type="button" onClick={() => { setOpen(false); if (role === 'CUSTOMER') navigate?.(null, '/notifications'); else if (onSelectNotification) onSelectNotification(null); else navigate?.(null, '/shop') }}>{role === 'CUSTOMER' ? 'View all notifications' : 'View booking activity'}</button></footer>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CalendarClock, CarFront, Clock3, X } from 'lucide-react'
 import './CustomerBookings.css'
 
@@ -20,6 +20,7 @@ export default function CustomerBookings({ accessToken }) {
   const [busyId, setBusyId] = useState(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const cancelInFlight = useRef(false)
 
   const loadBookings = useCallback(async () => {
     try {
@@ -38,7 +39,9 @@ export default function CustomerBookings({ accessToken }) {
   useEffect(() => { void loadBookings() }, [loadBookings])
 
   async function cancelBooking(booking) {
+    if (cancelInFlight.current) return
     if (!window.confirm(`Cancel your ${booking.vehicle.brand} ${booking.vehicle.name} booking request?`)) return
+    cancelInFlight.current = true
     setBusyId(booking.id)
     setError('')
     setNotice('')
@@ -56,6 +59,7 @@ export default function CustomerBookings({ accessToken }) {
       setError(requestError.message)
       await loadBookings()
     } finally {
+      cancelInFlight.current = false
       setBusyId(null)
     }
   }
