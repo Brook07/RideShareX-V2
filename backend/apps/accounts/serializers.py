@@ -13,11 +13,13 @@ class RentalShopSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'shop_name', 'owner_name', 'owner_email', 'contact_number',
             'address', 'business_registration_number',
+            'latitude', 'longitude',
             'business_registration_details', 'approval_status', 'verified_by_email',
             'reviewed_at', 'review_notes', 'created_at', 'updated_at',
         ]
         read_only_fields = [
             'id', 'owner_name', 'owner_email', 'approval_status',
+            'latitude', 'longitude',
             'verified_by_email', 'reviewed_at', 'review_notes',
             'created_at', 'updated_at',
         ]
@@ -63,3 +65,52 @@ class RentalShopNotificationSerializer(serializers.ModelSerializer):
 
     def get_booking_id(self, obj):
         return None
+
+
+class RentalShopLocationSerializer(serializers.ModelSerializer):
+    latitude = serializers.DecimalField(
+        max_digits=9, decimal_places=6, min_value=-90, max_value=90,
+        allow_null=True, required=False,
+    )
+    longitude = serializers.DecimalField(
+        max_digits=9, decimal_places=6, min_value=-180, max_value=180,
+        allow_null=True, required=False,
+    )
+    address = serializers.CharField(max_length=255, required=False)
+
+    class Meta:
+        model = RentalShop
+        fields = ('id', 'shop_name', 'address', 'latitude', 'longitude', 'approval_status')
+        read_only_fields = ('id', 'shop_name', 'approval_status')
+
+    def validate_address(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('Choose a location with an address.')
+        return value
+
+    def validate(self, attrs):
+        latitude = attrs.get('latitude', self.instance.latitude if self.instance else None)
+        longitude = attrs.get('longitude', self.instance.longitude if self.instance else None)
+        if (latitude is None) != (longitude is None):
+            raise serializers.ValidationError('Latitude and longitude must both be set or both be empty.')
+        return attrs
+
+
+class RentalShopLocationPinSerializer(serializers.ModelSerializer):
+    available_vehicle_count = serializers.IntegerField(read_only=True)
+    distance_km = serializers.SerializerMethodField()
+
+    class Meta:
+        model = RentalShop
+        fields = ('id', 'shop_name', 'address', 'contact_number', 'latitude', 'longitude', 'available_vehicle_count', 'distance_km')
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if 'shop_distances' not in self.context:
+            fields.pop('distance_km', None)
+        return fields
+
+    def get_distance_km(self, obj):
+        distance = self.context['shop_distances'].get(obj.pk)
+        return round(distance, 1) if distance is not None else None

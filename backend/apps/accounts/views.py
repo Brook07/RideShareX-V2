@@ -1,15 +1,19 @@
 import secrets
 import logging
+import hashlib
 from datetime import timedelta
 from uuid import UUID
 
+import requests
 from django.conf import settings
+from django.core.cache import cache
 from django.contrib.auth import authenticate
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
+from django.db.models import Count, Q
 from django.core.validators import EmailValidator
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -26,8 +30,14 @@ from rest_framework_simplejwt.settings import api_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import GoogleRegistrationChallenge, RentalShop, RentalShopNotification, User
+from .geo import nearby_shop_distances, parse_location_query
 from .permissions import IsPlatformAdmin, is_platform_admin
-from .serializers import RentalShopNotificationSerializer, RentalShopSerializer
+from .serializers import (
+	RentalShopLocationPinSerializer,
+	RentalShopLocationSerializer,
+	RentalShopNotificationSerializer,
+	RentalShopSerializer,
+)
 
 REFRESH_COOKIE_NAME = 'ridesharex_refresh'
 OTP_TTL = timedelta(minutes=5)
@@ -753,6 +763,140 @@ class MyRentalShopView(APIView):
 		serializer.is_valid(raise_exception=True)
 		shop = serializer.save()
 		return Response({'shop': RentalShopSerializer(shop).data})
+
+
+class MyRentalShopLocationView(APIView):
+	permission_classes = [IsAuthenticated]
+
+	def get_owned_shop(self, request):
+		if request.user.role != 'SHOP_OWNER':
+			return None
+		return RentalShop.objects.filter(
+			owner=request.user,
+			approval_status=RentalShop.ApprovalStatus.APPROVED,
+		).first()
+
+	def get(self, request):
+		shop = self.get_owned_shop(request)
+		if shop is None:
+			return Response({'detail': 'An approved shop owner account is required.'}, status=status.HTTP_403_FORBIDDEN)
+		return Response({'shop': RentalShopLocationSerializer(shop).data})
+
+	def patch(self, request):
+		with transaction.atomic():
+			shop = RentalShop.objects.select_for_update().filter(
+				owner=request.user,
+				approval_status=RentalShop.ApprovalStatus.APPROVED,
+			).first() if request.user.role == 'SHOP_OWNER' else None
+			if shop is None:
+				return Response({'detail': 'An approved shop owner account is required.'}, status=status.HTTP_403_FORBIDDEN)
+			serializer = RentalShopLocationSerializer(shop, data=request.data, partial=True)
+			serializer.is_valid(raise_exception=True)
+			shop = serializer.save()
+		return Response({'shop': RentalShopLocationSerializer(shop).data})
+
+
+class RentalShopLocationListView(APIView):
+	permission_classes = [AllowAny]
+
+	def get(self, request):
+		location = parse_location_query(request.query_params)
+		shop_distances = nearby_shop_distances(location) if location else None
+		shops = RentalShop.objects.filter(
+			approval_status=RentalShop.ApprovalStatus.APPROVED,
+			latitude__isnull=False,
+			longitude__isnull=False,
+		)
+		if 'vehicle_shop_ids' in request.query_params:
+			shop_ids = request.query_params.get('vehicle_shop_ids', '')
+			try:
+				shop_ids = [int(shop_id) for shop_id in shop_ids.split(',') if shop_id]
+			except ValueError:
+				return Response({'vehicle_shop_ids': ['Enter valid shop IDs.']}, status=status.HTTP_400_BAD_REQUEST)
+			shops = shops.filter(pk__in=shop_ids)
+		if shop_distances is not None:
+			shops = shops.filter(pk__in=shop_distances)
+		shops = shops.annotate(
+			available_vehicle_count=Count(
+				'vehicles',
+				filter=Q(vehicles__is_active=True, vehicles__is_available=True),
+				distinct=True,
+			),
+		).order_by('shop_name')
+		context = {'shop_distances': shop_distances} if shop_distances is not None else {}
+		return Response(RentalShopLocationPinSerializer(shops, many=True, context=context).data)
+
+
+class LocationGeocodeView(APIView):
+	permission_classes = [AllowAny]
+
+	@staticmethod
+	def _query_provider(url, params, cache_key):
+		cached = cache.get(cache_key)
+		if cached is not None:
+			return Response(cached)
+
+		# Public Nominatim permits at most one request per second for the whole
+		# application. A shared Django cache keeps this limit across workers.
+		if not cache.add('ridesharex:nominatim:global-request-slot', True, timeout=1):
+			return Response(
+				{'detail': 'Location search is busy. Please wait a moment and try again.'},
+				status=status.HTTP_429_TOO_MANY_REQUESTS,
+				headers={'Retry-After': '1'},
+			)
+
+		try:
+			provider_response = requests.get(
+				url,
+				params=params,
+				headers={
+					'User-Agent': settings.GEOCODING_USER_AGENT,
+					'Accept': 'application/json',
+				},
+				timeout=8,
+			)
+			provider_response.raise_for_status()
+			data = provider_response.json()
+		except (requests.RequestException, ValueError):
+			return Response(
+				{'detail': 'The address search provider is temporarily unavailable. You can still select a point on the map.'},
+				status=status.HTTP_502_BAD_GATEWAY,
+			)
+
+		cache.set(cache_key, data, timeout=60 * 60 * 24)
+		return Response(data)
+
+	def get(self, request):
+		query = request.query_params.get('q', '').strip()
+		if not query or len(query) > 255:
+			return Response({'q': ['Enter an address up to 255 characters.']}, status=status.HTTP_400_BAD_REQUEST)
+		cache_key = f'ridesharex:geocode:search:{hashlib.sha256(query.casefold().encode()).hexdigest()}'
+		return self._query_provider(
+			settings.GEOCODING_SEARCH_URL,
+			{'q': query, 'format': 'jsonv2', 'limit': 5, 'addressdetails': 1},
+			cache_key,
+		)
+
+	def post(self, request):
+		from decimal import Decimal, InvalidOperation
+
+		try:
+			latitude = Decimal(str(request.data.get('latitude')))
+			longitude = Decimal(str(request.data.get('longitude')))
+		except (InvalidOperation, TypeError, ValueError):
+			return Response({'detail': 'Enter valid latitude and longitude values.'}, status=status.HTTP_400_BAD_REQUEST)
+		if not latitude.is_finite() or not longitude.is_finite():
+			return Response({'detail': 'Enter finite latitude and longitude values.'}, status=status.HTTP_400_BAD_REQUEST)
+		if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+			return Response({'detail': 'The selected coordinates are outside valid map bounds.'}, status=status.HTTP_400_BAD_REQUEST)
+		lat_text = format(latitude, '.6f')
+		lon_text = format(longitude, '.6f')
+		cache_key = f'ridesharex:geocode:reverse:{lat_text}:{lon_text}'
+		return self._query_provider(
+			settings.GEOCODING_REVERSE_URL,
+			{'lat': lat_text, 'lon': lon_text, 'format': 'jsonv2', 'zoom': 18, 'addressdetails': 1},
+			cache_key,
+		)
 
 
 class RentalShopAdminListView(APIView):

@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, MapPin, Search } from 'lucide-react'
+import { ArrowLeft, ArrowRight, LoaderCircle, LocateFixed, Map as MapIcon, MapPin, Search } from 'lucide-react'
+import LocationMap from '../components/LocationMapView.jsx'
+import { formatDistance, getShopDirectionsUrl } from '../utils/location.js'
 import { LandingNavigation } from './LandingPage.jsx'
+import { recommendLocationVehicles } from './locationRecommendations.js'
 import './VehicleMarketplace.css'
 
 function MarketplaceLayout({ user, accessToken, onLogout, onSwitchAccount, navigate, children }) {
@@ -19,55 +22,210 @@ function localDateTime(value) {
   return local.toISOString().slice(0, 16)
 }
 
-function VehicleCard({ vehicle, navigate, showLocation = false }) {
+function VehicleCard({ vehicle, navigate, showLocation = false, onHighlightShop, selectedShopId }) {
   const image = vehicle.images?.[0]
   const location = showLocation ? (vehicle.shop.address || vehicle.shop.shop_name) : vehicle.shop.shop_name
-  return <a className="market-vehicle-card" href={`/vehicles/${vehicle.id}`} onClick={(event) => navigate(event, `/vehicles/${vehicle.id}`)}>
-    <div className="market-vehicle-image">{image ? <img src={image.image} alt={image.alt_text || `${vehicle.brand} ${vehicle.name}`} loading="lazy" /> : <span>{vehicle.category}</span>}<span className="market-category">{vehicle.category}</span></div>
-    <div className="market-vehicle-content"><div className="market-vehicle-title"><div><p>{vehicle.brand}{vehicle.model ? ` · ${vehicle.model}` : ''}</p><h2>{vehicle.name}</h2></div><strong>{money(vehicle.rental_price ?? vehicle.daily_price)}<span> / {vehicle.pricing_unit || 'day'}</span></strong></div><div className="market-vehicle-meta"><span><MapPin aria-hidden="true" />{location}</span><span><ArrowRight aria-hidden="true" /></span></div></div>
+  const formattedDistance = formatDistance(vehicle.distance_km)
+  const distance = formattedDistance ? `${formattedDistance} away` : null
+  return <a className={`market-vehicle-card${String(selectedShopId) === String(vehicle.shop.id) ? ' is-map-selected' : ''}`} href={`/vehicles/${vehicle.id}`} onMouseEnter={() => onHighlightShop?.(vehicle.shop.id)} onFocus={() => onHighlightShop?.(vehicle.shop.id)} onClick={(event) => navigate(event, `/vehicles/${vehicle.id}`)}>
+    <div className="market-vehicle-image">{image ? <img src={image.image} alt={image.alt_text || `${vehicle.brand} ${vehicle.name}`} loading="lazy" /> : <span>{vehicle.category}</span>}{!vehicle.is_available && <span className="market-availability market-unavailable">Unavailable</span>}<span className="market-category">{vehicle.category}</span></div>
+    <div className="market-vehicle-content"><div className="market-vehicle-title"><div><p>{vehicle.brand}{vehicle.model ? ` · ${vehicle.model}` : ''}</p><h2>{vehicle.name}</h2></div><strong>{money(vehicle.rental_price ?? vehicle.daily_price)}<span> / {vehicle.pricing_unit || 'day'}</span></strong></div><div className="market-vehicle-meta"><span><MapPin aria-hidden="true" />{location}</span><span>{distance || <ArrowRight aria-hidden="true" />}</span></div></div>
   </a>
 }
 
-function ListingPage({ user, accessToken, onLogout, onSwitchAccount, navigate }) {
-  const [vehicles, setVehicles] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [category, setCategory] = useState('')
-  const [categoryInput, setCategoryInput] = useState('')
-  const [minimumPriceInput, setMinimumPriceInput] = useState('0')
-  const [maximumPriceInput, setMaximumPriceInput] = useState(String(MAX_DAILY_PRICE))
-  const [minimumPrice, setMinimumPrice] = useState('')
-  const [maximumPrice, setMaximumPrice] = useState('')
-  const [refresh, setRefresh] = useState(0)
-  const [applyingFilters, setApplyingFilters] = useState(false)
-  const applyingFiltersRef = useRef(false)
+export function LocationDiscovery({ onClose = () => {}, location = null, onLocationChange = () => {}, radiusKm = 10, onRadiusChange = () => {}, vehicles = [], loadingVehicles = false, vehicleError = '', selectedShopId = null, onSelectShop = () => {}, navigate = () => {}, search = '', category = '' }) {
+  const [shopResponse, setShopResponse] = useState({ key: null, shops: [], error: '' })
+  const [shopVehiclesResponse, setShopVehiclesResponse] = useState({ shopId: null, vehicles: [], error: '' })
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [mobilePane, setMobilePane] = useState('map')
+  const shopParams = new URLSearchParams()
+  if (location) {
+    shopParams.set('latitude', location.latitude)
+    shopParams.set('longitude', location.longitude)
+    shopParams.set('radius_km', radiusKm)
+  }
+  const shopQueryKey = shopParams.toString()
+  const loadingShops = shopResponse.key !== shopQueryKey
+  const shops = loadingShops ? [] : shopResponse.shops
+  const shopError = loadingShops ? '' : shopResponse.error
 
   useEffect(() => {
     let active = true
-    const params = new URLSearchParams()
-    if (search) params.set('search', search)
-    if (category) params.set('category', category)
-    if (minimumPrice) params.set('daily_price__gte', minimumPrice)
-    if (maximumPrice) params.set('daily_price__lte', maximumPrice)
-    fetch(`/api/vehicles/${params.size ? `?${params}` : ''}`)
+    const controller = new AbortController()
+    fetch(`/api/auth/shops/locations/?${shopQueryKey}`, { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json().catch(() => [])
+        if (!response.ok) throw new Error(data.detail || 'Shop locations could not be loaded.')
+        return data
+      })
+      .then((data) => { if (active) setShopResponse({ key: shopQueryKey, shops: data, error: '' }) })
+      .catch((error) => { if (active && error.name !== 'AbortError') setShopResponse({ key: shopQueryKey, shops: [], error: error.message }) })
+    return () => { active = false; controller.abort() }
+  }, [shopQueryKey])
+
+  function requestLocation() {
+    if (!navigator.geolocation) {
+      setMessage('Location services are unavailable in this browser. You can select a point on the map instead.')
+      return
+    }
+    setBusy(true); setMessage('')
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => { onLocationChange({ latitude: coords.latitude, longitude: coords.longitude, label: 'Current location', source: 'device' }); setBusy(false); setMessage('Your location is shown for this visit only.') },
+      (error) => {
+        const messages = {
+          1: 'Location permission was denied. You can still browse or choose a location on the map.',
+          2: 'Your location could not be determined. Try again or choose a location on the map.',
+          3: 'Finding your location took too long. Try again or choose a location on the map.',
+        }
+        setMessage(messages[error.code] || 'Your location could not be determined. You can choose a point on the map instead.')
+        setBusy(false)
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+    )
+  }
+
+  function chooseManual(point) {
+    onLocationChange({ ...point, label: 'Selected map location', source: 'manual' })
+    setMessage('Manual location selected for this visit.')
+  }
+
+  const selectedShop = shops.find((shop) => String(shop.id) === String(selectedShopId))
+  const locatedShopIds = shops.map((shop) => shop.id).join(',')
+  const mapCenter = selectedShop ? [Number(selectedShop.latitude), Number(selectedShop.longitude)] : location ? [location.latitude, location.longitude] : null
+  const recommendationSections = recommendLocationVehicles(vehicles, { search, category })
+
+  useEffect(() => {
+    if (!selectedShopId) return undefined
+    const controller = new AbortController()
+    const shopId = String(selectedShopId)
+    fetch(`/api/vehicles/?shop_id=${encodeURIComponent(shopId)}&include_unavailable=true`, { signal: controller.signal })
+      .then(async (response) => {
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(data.detail || 'This shop’s vehicles could not be loaded.')
+        return data
+      })
+      .then((data) => { if (!controller.signal.aborted) setShopVehiclesResponse({ shopId, vehicles: data, error: '' }) })
+      .catch((error) => { if (!controller.signal.aborted && error.name !== 'AbortError') setShopVehiclesResponse({ shopId, vehicles: [], error: error.message }) })
+    return () => controller.abort()
+  }, [selectedShopId])
+
+  const selectedShopVehicles = shopVehiclesResponse.shopId === String(selectedShopId) ? shopVehiclesResponse.vehicles : []
+  const shopVehicleCategories = [...new Set(selectedShopVehicles.map((vehicle) => vehicle.category).filter(Boolean))]
+
+  useEffect(() => {
+    if (!loadingShops && selectedShopId && !locatedShopIds.split(',').includes(String(selectedShopId))) onSelectShop(null)
+  }, [locatedShopIds, loadingShops, onSelectShop, selectedShopId])
+
+  return <section className="market-map-panel" aria-label="Explore shops on map">
+    <div className="market-map-toolbar"><div><h2>{location ? `Shops within ${radiusKm} km` : 'Rental shops'}</h2><p>{loadingShops ? 'Loading shop locations…' : `${shops.length} ${shops.length === 1 ? 'shop' : 'shops'} on the map`}</p></div><div><button type="button" className="market-location-button" onClick={requestLocation} disabled={busy}><LocateFixed aria-hidden="true" />{busy ? 'Finding you…' : location?.source === 'device' ? 'Update my location' : 'Use my location'}</button><button type="button" className="market-map-toggle" onClick={() => { if (!location) onLocationChange({ latitude: 27.7172, longitude: 85.324, label: 'Selected map location', source: 'manual' }); setMessage('Choose or move the pin to set a temporary location.') }}>{location?.source === 'manual' ? 'Change location' : 'Select on map'}</button>{location && <button type="button" className="market-map-toggle" onClick={() => { onLocationChange(null); setMessage('Location filter cleared. Showing all vehicles.') }}>Clear location</button>}<button type="button" className="market-map-toggle" onClick={onClose}>View list</button></div></div>
+    {message && <p className="market-location-message" role="status">{message}</p>}
+    {shopError && <p className="market-location-message market-error" role="alert">{shopError}</p>}
+    {location && <div className="market-current-location"><MapPin aria-hidden="true" /><span><strong>Selected location</strong>{location.label || `${Number(location.latitude).toFixed(5)}, ${Number(location.longitude).toFixed(5)}`} · temporary for this visit</span><button type="button" onClick={() => { onLocationChange({ latitude: location.latitude, longitude: location.longitude, label: 'Selected map location', source: 'manual' }); setMessage('Drag the pin or choose a different point on the map.') }}>Change</button></div>}
+    {location && <label className="market-radius-control">Search radius<select value={radiusKm} onChange={(event) => onRadiusChange(Number(event.target.value))}><option value={5}>5 km</option><option value={10}>10 km</option><option value={20}>20 km</option><option value={50}>50 km</option></select></label>}
+    <div className="market-mobile-pane-toggle"><button type="button" className={mobilePane === 'map' ? 'is-active' : ''} onClick={() => setMobilePane('map')}>Map</button><button type="button" className={mobilePane === 'list' ? 'is-active' : ''} onClick={() => setMobilePane('list')}>Nearby vehicles</button></div>
+    <div className="market-discovery-split">
+      <div className={`market-discovery-map${mobilePane === 'list' ? ' is-mobile-hidden' : ''}`}><LocationMap shops={shops} center={mapCenter} zoom={location || selectedShop ? 13 : 11} selection={location && location.source !== 'device' ? location : null} customerLocation={location?.source === 'device' ? location : null} canSelect={Boolean(location && location.source !== 'device')} onSelect={chooseManual} selectedShopId={selectedShopId} onShopSelect={onSelectShop} /></div>
+      <div className={`market-nearby-results${mobilePane === 'map' ? ' is-mobile-hidden' : ''}`}>
+        {loadingVehicles ? <p className="market-state" role="status">Loading nearby vehicles…</p> : vehicleError ? <p className="market-state market-error" role="alert">{vehicleError}</p> : recommendationSections.length ? recommendationSections.map((section) => <section className="market-recommendation-group" key={section.key}><div className="market-nearby-results-heading"><h3>{section.title}</h3><span>{section.vehicles.length}</span></div><div className="market-vehicle-grid">{section.vehicles.map((vehicle) => <div className="market-nearby-vehicle" key={vehicle.id}><VehicleCard vehicle={vehicle} navigate={navigate} showLocation onHighlightShop={onSelectShop} selectedShopId={selectedShopId} /><button type="button" className="market-show-shop" onClick={() => onSelectShop(vehicle.shop.id)}>Show shop on map</button></div>)}</div></section>) : <div className="market-empty"><h3>{vehicles.length ? 'No available vehicles match these filters' : location ? `No vehicles within ${radiusKm} km` : 'No vehicle locations available'}</h3><p>{vehicles.length ? 'Unavailable vehicles are excluded from recommendations. Clear the availability option or adjust your search.' : location ? 'Try a larger radius or choose another location.' : 'Use a location to find nearby rentals, or return to the full vehicle list.'}</p>{location && <button type="button" onClick={() => onRadiusChange(radiusKm < 50 ? (radiusKm === 5 ? 10 : radiusKm === 10 ? 20 : 50) : 50)}>Expand search radius</button>}</div>}
+      </div>
+    </div>
+    {!loadingShops && shops.length > 0 && <section className="market-closest-shops" aria-labelledby="market-closest-shops-title"><div className="market-nearby-results-heading"><h3 id="market-closest-shops-title">{location ? 'Closest rental shops' : 'Rental shops with map locations'}</h3><span>{shops.length} on map</span></div><div className="market-closest-shop-list">{(location ? [...shops].sort((a, b) => Number(a.distance_km ?? Infinity) - Number(b.distance_km ?? Infinity)) : shops).slice(0, 6).map((shop) => <article key={shop.id} className={String(selectedShopId) === String(shop.id) ? 'is-selected' : ''}><button type="button" className="market-shop-select" onClick={() => onSelectShop(shop.id)}><strong>{shop.shop_name}</strong><span>{shop.address || 'Address not provided'}{shop.distance_km != null && ` · ${formatDistance(shop.distance_km)} away`}</span></button><a href={getShopDirectionsUrl(shop)} target="_blank" rel="noreferrer">Directions</a></article>)}</div></section>}
+    {selectedShop && <section className="market-shop-detail" aria-labelledby="market-selected-shop-title"><div className="market-shop-detail-heading"><div><p className="market-eyebrow">RENTAL PARTNER</p><h3 id="market-selected-shop-title">{selectedShop.shop_name}</h3></div><button type="button" onClick={() => onSelectShop(null)} aria-label="Close shop details">×</button></div><p className="market-shop-address">{selectedShop.address || 'Address not provided'}{selectedShop.distance_km != null && ` · ${formatDistance(selectedShop.distance_km)} away`}</p><p className="market-shop-pin-note">Map pin shared by the rental partner; confirm the exact pickup point with the shop.</p>{selectedShop.contact_number && <a className="market-shop-contact" href={`tel:${selectedShop.contact_number}`}>{selectedShop.contact_number}</a>}{shopVehicleCategories.length > 0 && <div className="market-shop-categories" aria-label="Vehicle categories">{shopVehicleCategories.map((name) => <span key={name}>{name}</span>)}</div>}<div className="market-nearby-results-heading"><h4>Vehicles at this shop</h4><span>{shopVehiclesResponse.shopId === String(selectedShop.id) ? selectedShopVehicles.length : '…'}</span></div>{shopVehiclesResponse.shopId !== String(selectedShop.id) ? <p className="market-state" role="status">Loading shop vehicles…</p> : shopVehiclesResponse.error ? <p className="market-state market-error" role="alert">{shopVehiclesResponse.error}</p> : selectedShopVehicles.length ? <div className="market-vehicle-grid">{selectedShopVehicles.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} navigate={navigate} showLocation />)}</div> : <p className="market-state">This shop has no active vehicle listings.</p>}<a className="market-directions-button" href={getShopDirectionsUrl(selectedShop)} target="_blank" rel="noreferrer">Get directions</a></section>}
+    {!loadingShops && !shopError && !shops.length && <p className="market-location-message">No shops with vehicles in these results have shared a map location.</p>}
+  </section>
+}
+
+export function ListingPage({ user = null, accessToken = null, onLogout = () => {}, onSwitchAccount = () => {}, navigate = () => {}, location, setLocation, radiusKm = 10, setRadiusKm = () => {} }) {
+  const [vehicleResponse, setVehicleResponse] = useState({ key: null, vehicles: [], error: '' })
+  const [filterValidationError, setFilterValidationError] = useState('')
+  const initialQuery = new URLSearchParams(window.location.search)
+  const [searchInput, setSearchInput] = useState(initialQuery.get('search') || '')
+  const [search, setSearch] = useState(initialQuery.get('search') || '')
+  const [category, setCategory] = useState(initialQuery.get('category') || '')
+  const [categoryInput, setCategoryInput] = useState(initialQuery.get('category') || '')
+  const [minimumPriceInput, setMinimumPriceInput] = useState(initialQuery.get('daily_price__gte') || '0')
+  const [maximumPriceInput, setMaximumPriceInput] = useState(initialQuery.get('daily_price__lte') || String(MAX_DAILY_PRICE))
+  const [minimumPrice, setMinimumPrice] = useState(initialQuery.get('daily_price__gte') || '')
+  const [maximumPrice, setMaximumPrice] = useState(initialQuery.get('daily_price__lte') || '')
+  const [refresh, setRefresh] = useState(0)
+  const [applyingFilters, setApplyingFilters] = useState(false)
+  const [viewMode, setViewMode] = useState('list')
+  const [locationQuery, setLocationQuery] = useState('')
+  const [locationResults, setLocationResults] = useState([])
+  const [locationSearchBusy, setLocationSearchBusy] = useState(false)
+  const [locationError, setLocationError] = useState('')
+  const requestedSort = initialQuery.get('sort') || 'default'
+  const [sort, setSort] = useState(requestedSort === 'nearest' && !location ? 'default' : requestedSort)
+  const [selectedShopId, setSelectedShopId] = useState(null)
+  const initialStartDate = initialQuery.get('starts_at') ? new Date(initialQuery.get('starts_at')) : null
+  const initialEndDate = initialQuery.get('ends_at') ? new Date(initialQuery.get('ends_at')) : null
+  const initialStartInput = initialStartDate && !Number.isNaN(initialStartDate.getTime()) ? localDateTime(initialStartDate) : ''
+  const initialEndInput = initialEndDate && !Number.isNaN(initialEndDate.getTime()) ? localDateTime(initialEndDate) : ''
+  const [startsAtInput, setStartsAtInput] = useState(initialStartInput)
+  const [endsAtInput, setEndsAtInput] = useState(initialEndInput)
+  const [startsAt, setStartsAt] = useState(initialStartInput)
+  const [endsAt, setEndsAt] = useState(initialEndInput)
+  const [includeUnavailable, setIncludeUnavailable] = useState(initialQuery.get('include_unavailable') === 'true')
+  const applyingFiltersRef = useRef(false)
+
+  const vehicleParams = new URLSearchParams()
+  if (search) vehicleParams.set('search', search)
+  if (category) vehicleParams.set('category', category)
+  if (minimumPrice) vehicleParams.set('daily_price__gte', minimumPrice)
+  if (maximumPrice) vehicleParams.set('daily_price__lte', maximumPrice)
+  if (includeUnavailable) vehicleParams.set('include_unavailable', 'true')
+  if (location) {
+    vehicleParams.set('latitude', location.latitude)
+    vehicleParams.set('longitude', location.longitude)
+    vehicleParams.set('radius_km', radiusKm)
+  }
+  if (sort !== 'default') vehicleParams.set('sort', sort)
+  if (startsAt && endsAt) {
+    vehicleParams.set('starts_at', new Date(startsAt).toISOString())
+    vehicleParams.set('ends_at', new Date(endsAt).toISOString())
+  }
+  const vehicleQuery = vehicleParams.toString()
+  const vehicleRequestKey = `${vehicleQuery}|${refresh}`
+  const loading = vehicleResponse.key !== vehicleRequestKey
+  const vehicles = loading ? [] : vehicleResponse.vehicles
+  const error = loading ? '' : vehicleResponse.error
+
+  useEffect(() => {
+    let active = true
+    const controller = new AbortController()
+    fetch(`/api/vehicles/${vehicleQuery ? `?${vehicleQuery}` : ''}`, { signal: controller.signal })
       .then(async (response) => {
         const data = await response.json().catch(() => ({}))
         if (!response.ok) throw new Error(data.detail || 'Vehicles could not be loaded.')
         return data
       })
-      .then((data) => { if (active) setVehicles(data) })
-      .catch((requestError) => { if (active) setError(requestError.message) })
+      .then((data) => { if (active) setVehicleResponse({ key: vehicleRequestKey, vehicles: data, error: '' }) })
+      .catch((requestError) => { if (active && requestError.name !== 'AbortError') setVehicleResponse({ key: vehicleRequestKey, vehicles: [], error: requestError.message }) })
       .finally(() => {
         if (active) {
-          setLoading(false)
           setApplyingFilters(false)
           applyingFiltersRef.current = false
         }
       })
-    return () => { active = false }
-  }, [category, maximumPrice, minimumPrice, refresh, search])
+    return () => { active = false; controller.abort() }
+  }, [vehicleQuery, vehicleRequestKey])
+
+  useEffect(() => {
+    const params = new URLSearchParams()
+    if (search) params.set('search', search)
+    if (category) params.set('category', category)
+    if (minimumPrice) params.set('daily_price__gte', minimumPrice)
+    if (maximumPrice) params.set('daily_price__lte', maximumPrice)
+    if (startsAt && endsAt) {
+      params.set('starts_at', new Date(startsAt).toISOString())
+      params.set('ends_at', new Date(endsAt).toISOString())
+    }
+    if (includeUnavailable) params.set('include_unavailable', 'true')
+    if (sort !== 'default') params.set('sort', sort)
+    const query = params.toString()
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
+  }, [category, endsAt, includeUnavailable, maximumPrice, minimumPrice, search, sort, startsAt])
 
   function changePrice(which, rawValue) {
     const value = rawValue.startsWith('-') ? '0' : rawValue.replace(/\D/g, '')
@@ -93,14 +251,27 @@ function ListingPage({ user, accessToken, onLogout, onSwitchAccount, navigate })
     applyingFiltersRef.current = true
     setApplyingFilters(true)
     const nextSearch = searchInput.trim()
-    setLoading(true)
-    setError('')
-    setSearch(nextSearch)
-    setCategory(categoryInput)
+    setFilterValidationError('')
     const minimum = minimumPriceInput === '' ? '' : String(Math.min(Number(minimumPriceInput), MAX_DAILY_PRICE))
     const maximum = maximumPriceInput === '' || Number(maximumPriceInput) >= MAX_DAILY_PRICE ? '' : String(Number(maximumPriceInput))
+    if (Boolean(startsAtInput) !== Boolean(endsAtInput)) {
+      setFilterValidationError('Choose both rental start and end dates, or leave both empty.')
+      setApplyingFilters(false)
+      applyingFiltersRef.current = false
+      return
+    }
+    if (startsAtInput && new Date(endsAtInput) <= new Date(startsAtInput)) {
+      setFilterValidationError('Choose a rental end time after the start time.')
+      setApplyingFilters(false)
+      applyingFiltersRef.current = false
+      return
+    }
+    setSearch(nextSearch)
+    setCategory(categoryInput)
     setMinimumPrice(minimum && Number(minimum) > 0 ? minimum : '')
     setMaximumPrice(maximum)
+    setStartsAt(startsAtInput)
+    setEndsAt(endsAtInput)
     setRefresh((current) => current + 1)
   }
 
@@ -108,8 +279,7 @@ function ListingPage({ user, accessToken, onLogout, onSwitchAccount, navigate })
     if (applyingFiltersRef.current) return
     applyingFiltersRef.current = true
     setApplyingFilters(true)
-    setLoading(true)
-    setError('')
+    setFilterValidationError('')
     setSearchInput('')
     setSearch('')
     setCategoryInput('')
@@ -118,11 +288,45 @@ function ListingPage({ user, accessToken, onLogout, onSwitchAccount, navigate })
     setMaximumPriceInput(String(MAX_DAILY_PRICE))
     setMinimumPrice('')
     setMaximumPrice('')
+    setLocation(null)
+    setLocationQuery('')
+    setLocationResults([])
+    setLocationError('')
+    setRadiusKm(10)
+    setSort('default')
+    setSelectedShopId(null)
+    setStartsAtInput('')
+    setEndsAtInput('')
+    setStartsAt('')
+    setEndsAt('')
+    setIncludeUnavailable(false)
     setRefresh((current) => current + 1)
   }
 
-  const hasSelectedFilters = Boolean(searchInput.trim() || categoryInput || (minimumPriceInput !== '' && Number(minimumPriceInput) > 0) || (maximumPriceInput !== '' && Number(maximumPriceInput) < MAX_DAILY_PRICE))
-  const sortedVehicles = [...vehicles].sort((first, second) => first.name.localeCompare(second.name, undefined, { sensitivity: 'base' }))
+  async function searchLocation() {
+    if (!locationQuery.trim() || locationSearchBusy) return
+    setLocationSearchBusy(true); setLocationError(''); setLocationResults([])
+    try {
+      const response = await fetch(`/api/auth/geocode/?q=${encodeURIComponent(locationQuery.trim())}`)
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(data.detail || 'Location search is temporarily unavailable.')
+      setLocationResults(data)
+      if (!data.length) setLocationError('No matching addresses found. You can select a location on the map instead.')
+    } catch (requestError) { setLocationError(requestError.message) } finally { setLocationSearchBusy(false) }
+  }
+
+  function selectAddress(result) {
+    setLocation({ latitude: Number(result.lat), longitude: Number(result.lon), label: result.display_name, source: 'address' })
+    setLocationQuery(result.display_name)
+    setLocationResults([])
+    setLocationError('')
+    setSelectedShopId(null)
+    setViewMode('map')
+  }
+
+  const hasSelectedFilters = Boolean(search.trim() || category || minimumPrice || maximumPrice || location || startsAt || endsAt || sort !== 'default' || includeUnavailable)
+  const activeFilterLabels = [search && `Search: ${search}`, category && `Type: ${category}`, minimumPrice && `Min NPR ${minimumPrice}`, maximumPrice && `Max NPR ${maximumPrice}`, location && `Within ${radiusKm} km of ${location.label || 'selected location'}`, startsAt && 'Rental dates', sort !== 'default' && `Sort: ${sort.replace('_', ' ')}`, includeUnavailable && 'Including unavailable'].filter(Boolean)
+  const sortedVehicles = sort === 'default' ? [...vehicles].sort((first, second) => first.name.localeCompare(second.name, undefined, { sensitivity: 'base' })) : vehicles
 
   return <MarketplaceLayout user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate}><main className="vehicle-marketplace">
     <section className="market-results">
@@ -132,6 +336,10 @@ function ListingPage({ user, accessToken, onLogout, onSwitchAccount, navigate })
           <span>Vehicle type</span>
           <select value={categoryInput} onChange={(event) => setCategoryInput(event.target.value)}><option value="">All vehicle types</option><option value="motorcycle">Motorcycles</option><option value="scooter">Scooters</option><option value="car">Cars</option><option value="suv">SUVs</option></select>
         </label>
+        <label className="market-category-select market-sort-control"><span>Sort by</span><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="default">Default order</option><option value="relevance">Most relevant</option><option value="price_asc">Lowest price</option><option value="price_desc">Highest price</option><option value="nearest" disabled={!location}>Nearest first</option></select></label>
+        <div className="market-location-search-control"><label htmlFor="market-location-query">Shop or address</label><div className="market-search-field"><input id="market-location-query" value={locationQuery} onChange={(event) => setLocationQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); searchLocation() } }} placeholder="Search a city or neighborhood" /><button className="market-search-submit" type="button" onClick={searchLocation} disabled={!locationQuery.trim() || locationSearchBusy} aria-label="Search locations">{locationSearchBusy ? <LoaderCircle className="location-spin" aria-hidden="true" /> : <Search aria-hidden="true" />}</button></div>{locationResults.length > 0 && <ul className="market-location-results">{locationResults.map((result) => <li key={`${result.place_id}-${result.lat}`}><button type="button" onClick={() => selectAddress(result)}><MapPin aria-hidden="true" /><span>{result.display_name}</span></button></li>)}</ul>}{locationError && <p role="alert">{locationError}</p>}{location && <button type="button" className="market-clear-location" onClick={() => { setLocation(null); setLocationQuery(''); setSelectedShopId(null); if (sort === 'nearest') setSort('default') }}>Clear location filter</button>}</div>
+        <div className="market-rental-dates"><label>Pickup<input type="datetime-local" value={startsAtInput} onChange={(event) => setStartsAtInput(event.target.value)} /></label><label>Return<input type="datetime-local" value={endsAtInput} onChange={(event) => setEndsAtInput(event.target.value)} /></label></div>
+        <label className="market-availability-control"><input type="checkbox" checked={includeUnavailable} onChange={(event) => setIncludeUnavailable(event.target.checked)} /> Include currently unavailable vehicles</label>
         <div className="market-price-range">
           <div className="market-price-range-heading"><span>Daily price</span></div>
           <div className="market-price-inputs">
@@ -148,7 +356,11 @@ function ListingPage({ user, accessToken, onLogout, onSwitchAccount, navigate })
         </form>
       </aside>
       <div className="market-listings">
-        {loading ? <p className="market-state" role="status">Loading available vehicles…</p> : error ? <p className="market-state market-error" role="alert">{error}</p> : sortedVehicles.length ? <><p className="market-count">{sortedVehicles.length} {sortedVehicles.length === 1 ? 'vehicle' : 'vehicles'} found</p><div className="market-vehicle-grid">{sortedVehicles.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} navigate={navigate} />)}</div></> : <div className="market-empty"><h2>No vehicles found</h2><p>Try a different search or category.</p><button type="button" onClick={resetFilters}>Clear filters</button></div>}
+        <div className="market-view-switch"><button type="button" className={viewMode === 'list' ? 'is-active' : ''} onClick={() => setViewMode('list')}>Vehicles</button><button type="button" className={viewMode === 'map' ? 'is-active' : ''} onClick={() => setViewMode('map')}><MapIcon aria-hidden="true" /> Map</button></div>
+        {activeFilterLabels.length > 0 && <div className="market-active-filters" aria-label="Active filters">{activeFilterLabels.map((label) => <span key={label}>{label}</span>)}<button type="button" onClick={resetFilters}>Clear all</button></div>}
+        {viewMode === 'map' && <LocationDiscovery onClose={() => setViewMode('list')} location={location} onLocationChange={(next) => { setLocation(next); setSelectedShopId(null); if (!next) { setLocationQuery(''); if (sort === 'nearest') setSort('default') } else if (next.source === 'address') setLocationQuery(next.label) }} radiusKm={radiusKm} onRadiusChange={(nextRadius) => { setRadiusKm(nextRadius); setSelectedShopId(null) }} vehicles={sortedVehicles} loadingVehicles={loading} vehicleError={error} selectedShopId={selectedShopId} onSelectShop={setSelectedShopId} navigate={navigate} search={search} category={category} />}
+        {filterValidationError && <p className="market-state market-error" role="alert">{filterValidationError}</p>}
+        {viewMode === 'list' && <><p className="market-count">{loading ? 'Loading vehicles…' : `${sortedVehicles.length} ${sortedVehicles.length === 1 ? 'vehicle' : 'vehicles'} found`}</p>{error ? <p className="market-state market-error" role="alert">{error}</p> : loading ? <p className="market-state" role="status">Loading available vehicles…</p> : sortedVehicles.length ? <div className="market-vehicle-grid">{sortedVehicles.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} navigate={navigate} showLocation={Boolean(location)} onHighlightShop={setSelectedShopId} selectedShopId={selectedShopId} />)}</div> : <div className="market-empty"><h2>{location ? `No vehicles within ${radiusKm} km` : 'No vehicles found'}</h2><p>{location ? 'Try a larger radius, choose another location, or clear the location filter.' : 'Try a different search or category.'}</p><button type="button" onClick={resetFilters}>Clear filters</button></div>}</>}
       </div>
     </section>
   </main></MarketplaceLayout>
@@ -158,7 +370,7 @@ function DetailPage({ vehicleId, user, accessToken, onLogout, onSwitchAccount, n
   const [vehicle, setVehicle] = useState(null)
   const [loadedVehicleId, setLoadedVehicleId] = useState(null)
   const [recommendedVehicles, setRecommendedVehicles] = useState([])
-  const [recommendationsLoading, setRecommendationsLoading] = useState(false)
+  const [recommendationsLoadedFor, setRecommendationsLoadedFor] = useState(null)
   const [error, setError] = useState('')
   const [selectedImage, setSelectedImage] = useState(0)
   const [bookingNotice, setBookingNotice] = useState('')
@@ -190,7 +402,6 @@ function DetailPage({ vehicleId, user, accessToken, onLogout, onSwitchAccount, n
     if (!vehicle?.category) return undefined
     let active = true
     const params = new URLSearchParams({ category: vehicle.category })
-    setRecommendationsLoading(true)
     fetch(`/api/vehicles/?${params}`)
       .then(async (response) => {
         const data = await response.json().catch(() => ({}))
@@ -198,10 +409,12 @@ function DetailPage({ vehicleId, user, accessToken, onLogout, onSwitchAccount, n
         return data
       })
       .then((data) => {
-        if (active) setRecommendedVehicles(data.filter((item) => String(item.id) !== String(vehicle.id)).slice(0, 4))
+        if (active) {
+          setRecommendedVehicles(data.filter((item) => String(item.id) !== String(vehicle.id)).slice(0, 4))
+          setRecommendationsLoadedFor(String(vehicle.id))
+        }
       })
-      .catch(() => { if (active) setRecommendedVehicles([]) })
-      .finally(() => { if (active) setRecommendationsLoading(false) })
+      .catch(() => { if (active) { setRecommendedVehicles([]); setRecommendationsLoadedFor(String(vehicle.id)) } })
     return () => { active = false }
   }, [vehicle])
 
@@ -239,6 +452,7 @@ function DetailPage({ vehicleId, user, accessToken, onLogout, onSwitchAccount, n
     ['Seating capacity', vehicle.seating_capacity],
     ...Object.entries(vehicle.specifications || {}),
   ].filter(([, value]) => value !== null && value !== undefined && value !== '')
+  const recommendationsLoading = recommendationsLoadedFor !== String(vehicle.id)
 
   async function submitBooking(event) {
     event.preventDefault()
@@ -303,7 +517,9 @@ function DetailPage({ vehicleId, user, accessToken, onLogout, onSwitchAccount, n
 }
 
 export default function VehicleMarketplace({ vehicleId, user, accessToken, onLogout, onSwitchAccount, navigate }) {
+  const [discoveryLocation, setDiscoveryLocation] = useState(null)
+  const [discoveryRadiusKm, setDiscoveryRadiusKm] = useState(10)
   return vehicleId
     ? <DetailPage key={vehicleId} vehicleId={vehicleId} user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate} />
-    : <ListingPage user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate} />
+    : <ListingPage user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate} location={discoveryLocation} setLocation={setDiscoveryLocation} radiusKm={discoveryRadiusKm} setRadiusKm={setDiscoveryRadiusKm} />
 }

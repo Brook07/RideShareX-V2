@@ -1,5 +1,7 @@
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase
+from unittest.mock import Mock, patch
 from rest_framework.test import APIRequestFactory
 from rest_framework import status
 from rest_framework.test import APIClient
@@ -163,3 +165,82 @@ class RentalShopWorkflowTests(TestCase):
         ))
         self.assertTrue(permission.has_object_permission(request, None, type('Vehicle', (), {'shop': pending_shop})()))
         self.assertFalse(permission.has_object_permission(request, None, type('Vehicle', (), {'shop': other_shop})()))
+
+
+class RentalShopLocationTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username='location-owner@example.com', email='location-owner@example.com', password='StrongPass123!', role='SHOP_OWNER'
+        )
+        self.other_owner = User.objects.create_user(
+            username='location-other@example.com', email='location-other@example.com', password='StrongPass123!', role='SHOP_OWNER'
+        )
+        self.customer = User.objects.create_user(
+            username='location-customer@example.com', email='location-customer@example.com', password='StrongPass123!'
+        )
+        self.shop = RentalShop.objects.create(
+            owner=self.owner, shop_name='Kathmandu Cars', contact_number='9800000000', address='Kathmandu',
+            business_registration_number='LOC-1', approval_status=RentalShop.ApprovalStatus.APPROVED,
+        )
+        RentalShop.objects.create(
+            owner=self.other_owner, shop_name='Unlocated Cars', contact_number='9800000001', address='Patan',
+            business_registration_number='LOC-2', approval_status=RentalShop.ApprovalStatus.APPROVED,
+        )
+        self.client = APIClient()
+
+    def test_only_authenticated_approved_shop_owner_can_update_own_location(self):
+        self.assertEqual(self.client.get('/api/auth/shops/location/').status_code, status.HTTP_401_UNAUTHORIZED)
+        self.client.force_authenticate(self.customer)
+        self.assertEqual(self.client.patch('/api/auth/shops/location/', {'latitude': 27.7, 'longitude': 85.3}, format='json').status_code, status.HTTP_403_FORBIDDEN)
+        self.client.force_authenticate(self.owner)
+        response = self.client.patch('/api/auth/shops/location/', {
+            'id': 999999, 'latitude': '27.717200', 'longitude': '85.324000', 'address': 'Thamel, Kathmandu',
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.shop.refresh_from_db()
+        self.assertEqual(str(self.shop.latitude), '27.717200')
+        self.assertEqual(self.shop.address, 'Thamel, Kathmandu')
+        self.assertFalse(RentalShop.objects.filter(pk=999999).exists())
+
+    def test_location_coordinates_validate_ranges_and_pairs(self):
+        self.client.force_authenticate(self.owner)
+        for payload in (
+            {'latitude': 91, 'longitude': 85},
+            {'latitude': 27, 'longitude': 181},
+            {'latitude': 27, 'address': 'Only one coordinate'},
+        ):
+            response = self.client.patch('/api/auth/shops/location/', payload, format='json')
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_public_map_only_returns_approved_shops_with_coordinates(self):
+        self.shop.latitude = 27.7172
+        self.shop.longitude = 85.324
+        self.shop.save(update_fields=['latitude', 'longitude', 'updated_at'])
+        response = self.client.get('/api/auth/shops/locations/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([pin['id'] for pin in response.data], [self.shop.pk])
+
+    def test_public_shop_map_supports_radius_and_distance(self):
+        self.shop.latitude = 27.7172
+        self.shop.longitude = 85.324
+        self.shop.save(update_fields=['latitude', 'longitude', 'updated_at'])
+        response = self.client.get('/api/auth/shops/locations/?latitude=27.7172&longitude=85.324&radius_km=5')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([pin['id'] for pin in response.data], [self.shop.pk])
+        self.assertEqual(response.data[0]['distance_km'], 0.0)
+
+    def test_public_shop_map_rejects_invalid_radius(self):
+        response = self.client.get('/api/auth/shops/locations/?latitude=27.7&longitude=85.3&radius_km=500')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_geocode_search_is_cached(self):
+        cache.clear()
+        mocked_response = Mock()
+        mocked_response.json.return_value = [{'lat': '27.7', 'lon': '85.3', 'display_name': 'Kathmandu'}]
+        mocked_response.raise_for_status.return_value = None
+        with patch('apps.accounts.views.requests.get', return_value=mocked_response) as provider:
+            first = self.client.get('/api/auth/geocode/', {'q': 'Kathmandu'})
+            second = self.client.get('/api/auth/geocode/', {'q': 'Kathmandu'})
+        self.assertEqual(first.status_code, status.HTTP_200_OK)
+        self.assertEqual(second.data, first.data)
+        self.assertEqual(provider.call_count, 1)

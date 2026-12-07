@@ -16,6 +16,8 @@ RideShareX V2 is a Django and React vehicle-rental marketplace. These documents 
    - [Phase 6: Notifications and account switching](PHASE-06-notifications-and-account-switching.md)
    - [Phase 7: Payment foundation and booking lifecycle](PHASE-07-PAYMENT-FOUNDATION-AND-BOOKING-LIFECYCLE.md)
    - [Phase 8: eSewa checkout and verification](PHASE-08-ESEWA-CHECKOUT-AND-VERIFICATION.md)
+   - [Location-based discovery: Phases 4–6](PHASE-09-LOCATION-BASED-DISCOVERY.md)
+   - [Location-based discovery: Phase 7](PHASE-10-LOCATION-BASED-DISCOVERY-PHASE-7.md)
 3. [Google authentication and Gmail OTP](01_GOOGLE_AUTHENTICATION_AND_GMAIL_OTP.md) for the current authentication flow and configuration details.
 4. The [root README](../README.md) for current features and local setup.
 

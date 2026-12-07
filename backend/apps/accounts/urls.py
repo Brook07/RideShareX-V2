@@ -7,8 +7,10 @@ from .views import (
     GoogleRegistrationResendView,
     LoginView,
     LogoutView,
+    LocationGeocodeView,
     MeView,
     MyRentalShopView,
+    MyRentalShopLocationView,
     PasswordResetCompleteView,
     PasswordResetRequestView,
     RefreshView,
@@ -18,6 +20,7 @@ from .views import (
     RentalShopNotificationListView,
     RentalShopNotificationReadView,
     RentalShopReviewView,
+    RentalShopLocationListView,
 )
 
 urlpatterns = [
@@ -33,6 +36,9 @@ urlpatterns = [
     path('me/', MeView.as_view(), name='auth-me'),
     path('shops/application/', RentalShopApplicationView.as_view(), name='rental-shop-application'),
     path('shops/me/', MyRentalShopView.as_view(), name='rental-shop-me'),
+    path('shops/location/', MyRentalShopLocationView.as_view(), name='rental-shop-location'),
+    path('shops/locations/', RentalShopLocationListView.as_view(), name='rental-shop-location-list'),
+    path('geocode/', LocationGeocodeView.as_view(), name='location-geocode'),
     path('shops/notifications/', RentalShopNotificationListView.as_view(), name='rental-shop-notifications'),
     path('shops/notifications/<int:pk>/read/', RentalShopNotificationReadView.as_view(), name='rental-shop-notification-read'),
     path('shops/admin/applications/', RentalShopAdminListView.as_view(), name='rental-shop-admin-list'),

@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUpRight, CalendarClock, Plus } from 'lucide-react'
 import './ShopPortal.css'
 import VehicleManager from './VehicleManager.jsx'
 import OwnerBookingManager from './OwnerBookingManager.jsx'
+import ShopLocationManager from '../components/ShopLocationManager.jsx'
 import { LandingNavigation } from './LandingPage.jsx'
 
 const emptyShop = { shop_name: '', contact_number: '', address: '', business_registration_number: '', business_registration_details: '' }
@@ -213,6 +214,7 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
         {shop && (profileMode || !approved) && <div className={`shop-status-banner status-${shop.approval_status}`}><span className="shop-status">{shop.approval_status}</span><span>{shop.approval_status === 'pending' ? 'Your application is waiting for review. This dashboard refreshes automatically after approval.' : shop.approval_status === 'rejected' ? 'Your application was declined. Update your details and submit it again.' : `Approved${shop.reviewed_at ? ` on ${new Date(shop.reviewed_at).toLocaleDateString()}` : ''}.`}</span></div>}
         {profileMode && approved && !isEditing && <section className="shop-business-profile"><div><p className="shop-eyebrow">RENTAL BUSINESS</p><h2>{shop.shop_name}</h2><p>{shop.address}</p><span>{shop.contact_number} · Registration {shop.business_registration_number}</span></div><button type="button" onClick={() => setIsEditing(true)}>Edit shop profile</button></section>}
         {approved && !profileMode && !isEditing && dashboardView === 'overview' && <>
+          <ShopLocationManager accessToken={accessToken} />
           <OwnerBookingManager accessToken={accessToken} onAddVehicle={() => setDashboardView('add')} onManageVehicles={() => setDashboardView('manage')} />
         </>}
         {approved && !profileMode && !isEditing && dashboardView === 'add' && <VehicleManager key="add" accessToken={accessToken} navigate={navigate} initialMode="add" onBack={() => setDashboardView('overview')} />}

@@ -1,6 +1,7 @@
 import uuid
 
 from django.contrib.auth.models import AbstractUser
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -74,6 +75,20 @@ class RentalShop(models.Model):
     )
     contact_number = models.CharField(max_length=20)
     address = models.CharField(max_length=255)
+    latitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+    )
+    longitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+    )
     business_registration_number = models.CharField(max_length=100)
     business_registration_details = models.TextField(blank=True)
     approval_status = models.CharField(
@@ -97,6 +112,7 @@ class RentalShop(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [models.Index(fields=['latitude', 'longitude'], name='shop_lat_lon_idx')]
 
     def __str__(self):
         return f'{self.shop_name} ({self.get_approval_status_display()})'
