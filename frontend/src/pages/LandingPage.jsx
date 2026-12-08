@@ -11,7 +11,7 @@ import './LandingPage.css'
 const currentYear = new Date().getFullYear()
 const currentDate = new Date().toISOString().slice(0, 10)
 const vehicleCategories = [
-  { value: 'motorcycle', label: 'Motorcycles', description: 'For city rides and weekend adventures.', icon: CarFront },
+  { value: 'motorcycle', label: 'Bikes & Scooters', description: 'For city rides and weekend adventures.', icon: CarFront },
   { value: 'car', label: 'Cars', description: 'Comfortable rides for everyday journeys.', icon: CarFront },
   { value: 'suv', label: 'SUVs', description: 'Space for longer trips and bigger plans.', icon: CarFront },
 ]
@@ -181,7 +181,7 @@ function CategoryStoryCard({ category, vehicles }) {
     {image ? <img src={image} alt="" loading="lazy" /> : <div className="category-story-placeholder"><Icon aria-hidden="true" /></div>}
     <span className="category-story-shade" />
     <span className="category-story-icon"><Icon aria-hidden="true" /></span>
-    <span className="category-story-copy"><strong>{category.value === 'suv' ? 'Cars & SUVs' : category.label}</strong><small>{category.description}</small></span>
+    <span className="category-story-copy"><strong>{category.label}</strong><small>{category.description}</small></span>
   </a>
 }
 
