@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google'
+import { CarFront, Store } from 'lucide-react'
 import LandingPage from './pages/LandingPage.jsx'
 import ShopPortal from './pages/ShopPortal.jsx'
 import VehicleMarketplace from './pages/VehicleMarketplace.jsx'
@@ -76,7 +77,7 @@ function AuthInput({ id, label, icon, type = 'text', value, onChange, onBlur, au
   )
 }
 
-function GoogleAuthControl({ configured, onAuthenticated, onVerificationRequired, onError }) {
+function GoogleAuthControl({ configured, registrationType = 'CUSTOMER', onAuthenticated, onVerificationRequired, onError }) {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const requestActive = useRef(false)
   if (!configured) {
@@ -99,7 +100,7 @@ function GoogleAuthControl({ configured, onAuthenticated, onVerificationRequired
           const data = await authRequest('google/', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ credential }),
+            body: JSON.stringify({ credential, registration_type: registrationType || 'CUSTOMER' }),
           })
           if (data.verification_required) onVerificationRequired(data)
           else onAuthenticated(data)
@@ -183,6 +184,7 @@ function SignUp({ navigate, onAuthenticated, onVerificationRequired, googleConfi
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
   const [terms, setTerms] = useState(false)
+  const [registrationType, setRegistrationType] = useState('')
   const [errors, setErrors] = useState({})
   const [touched, setTouched] = useState({})
   const [notice, setNotice] = useState('')
@@ -216,6 +218,7 @@ function SignUp({ navigate, onAuthenticated, onVerificationRequired, googleConfi
   async function submit(event) {
     event.preventDefault()
     const next = Object.fromEntries(['name', 'email', 'password', 'confirm'].map((key) => [key, validateField(key)]).filter(([, error]) => error))
+    if (!registrationType) next.registrationType = 'Choose how you would like to use RideShareX.'
     if (!terms) next.terms = 'Please accept the terms to continue.'
     setErrors(next)
     setTouched({ name: true, email: true, password: true, confirm: true })
@@ -226,17 +229,20 @@ function SignUp({ navigate, onAuthenticated, onVerificationRequired, googleConfi
       const data = await authRequest('register/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: values.name.trim(), email: values.email.trim(), password: values.password }),
+        body: JSON.stringify({ name: values.name.trim(), email: values.email.trim(), password: values.password, registration_type: registrationType }),
       })
       if (data.verification_required) onVerificationRequired(data)
-      else onAuthenticated(data)
+      else onAuthenticated(data, registrationType)
     } catch (error) {
       const fieldErrors = Object.fromEntries(['name', 'email', 'password'].flatMap((field) => {
         const messages = error.fieldErrors?.[field]
         return messages ? [[field, Array.isArray(messages) ? messages.join(' ' ) : messages]] : []
       }))
       if (Object.keys(fieldErrors).length) {
-        setErrors((current) => ({ ...current, ...fieldErrors }))
+        setErrors((current) => ({ ...current, ...fieldErrors, ...(error.fieldErrors?.registration_type ? { registrationType: error.fieldErrors.registration_type.join(' ') } : {}) }))
+        setNotice('')
+      } else if (error.fieldErrors?.registration_type) {
+        setErrors((current) => ({ ...current, registrationType: error.fieldErrors.registration_type.join(' ') }))
         setNotice('')
       } else {
         setNotice(error.message)
@@ -259,10 +265,22 @@ function SignUp({ navigate, onAuthenticated, onVerificationRequired, googleConfi
         </div>
         <AuthInput id="signup-confirm" label="Confirm password" icon="lock" type={showConfirm ? 'text' : 'password'} value={values.confirm} onChange={update('confirm')} onBlur={() => touch('confirm')} autoComplete="new-password" placeholder="Re-enter your password" error={errors.confirm} trailing={<PasswordToggle id="signup-confirm" visible={showConfirm} onToggle={() => setShowConfirm((visible) => !visible)} />} />
       </div>
+      <fieldset className="registration-type-picker">
+        <legend>How would you like to use RideShareX?</legend>
+        <div className="registration-type-options">
+          <button className={`registration-type-card${registrationType === 'CUSTOMER' ? ' is-selected' : ''}`} type="button" aria-pressed={registrationType === 'CUSTOMER'} onClick={() => { setRegistrationType('CUSTOMER'); setErrors((current) => ({ ...current, registrationType: '' })) }}>
+            <CarFront aria-hidden="true" /><span><strong>I'm a Customer</strong><small>Explore vehicles and manage your bookings.</small></span>
+          </button>
+          <button className={`registration-type-card${registrationType === 'RENTAL_SHOP' ? ' is-selected' : ''}`} type="button" aria-pressed={registrationType === 'RENTAL_SHOP'} onClick={() => { setRegistrationType('RENTAL_SHOP'); setErrors((current) => ({ ...current, registrationType: '' })) }}>
+            <Store aria-hidden="true" /><span><strong>I Want to Register My Rental Shop</strong><small>Submit your business for admin approval.</small></span>
+          </button>
+        </div>
+        {errors.registrationType && <span className="field-error" role="alert">{errors.registrationType}</span>}
+      </fieldset>
       <div className="terms-row"><label className="check-label"><input type="checkbox" checked={terms} onChange={(event) => { setTerms(event.target.checked); setErrors((current) => ({ ...current, terms: '' })) }} /><span className="custom-check" /> <span>I agree to the <a href="#terms" onClick={(event) => { event.preventDefault(); setNotice('Terms and Conditions will be available soon.') }}>Terms and Conditions</a></span></label>{errors.terms && <span className="field-error">{errors.terms}</span>}</div>
-      <button className="primary-button" type="submit" disabled={!validForm || isSubmitting}>{isSubmitting ? <><span className="button-spinner" aria-hidden="true" /> Creating account…</> : <>Create Account <span className="button-arrow" aria-hidden="true">↗</span></>}</button>
+      <button className="primary-button" type="submit" disabled={!validForm || !registrationType || isSubmitting}>{isSubmitting ? <><span className="button-spinner" aria-hidden="true" /> Creating account…</> : <>Create Account <span className="button-arrow" aria-hidden="true">↗</span></>}</button>
     </form>
-    <Divider /><GoogleAuthControl configured={googleConfigured} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} onError={setNotice} />
+    {registrationType && <><Divider /><GoogleAuthControl configured={googleConfigured} registrationType={registrationType} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} onError={setNotice} /></>}
     {notice && <p className="form-notice form-notice-error" role="alert">{notice}</p>}
     <p className="switch-copy">Already have an account? <a href={routes.signIn} onClick={(event) => navigate(event, routes.signIn)}>Sign in</a></p>
   </div></AuthLayout>
@@ -327,7 +345,7 @@ function AccountPage({ user, accessToken, onUserUpdated, onLogout, navigate }) {
   const [notice, setNotice] = useState('')
   const [form, setForm] = useState({ name: user.name || '', phone_number: user.phone_number || '' })
     const name = user.name?.trim() || user.email
-  const roleName = user.role === 'SHOP_OWNER' ? 'Rental shop owner' : 'Customer'
+  const roleName = user.role === 'SHOP_OWNER' ? 'Rental shop owner' : user.account_type === 'RENTAL_SHOP' ? 'Rental shop applicant' : 'Customer'
   const initials = name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
 
   async function saveProfile(event) {
@@ -388,7 +406,7 @@ function AccountPage({ user, accessToken, onUserUpdated, onLogout, navigate }) {
       </dl>
       <div className="profile-actions">
         <button className="primary-button" type="button" onClick={() => { setForm({ name: user.name || '', phone_number: user.phone_number || '' }); setNotice(''); setIsEditing(true) }}>Edit profile</button>
-        <button className="profile-cancel" type="button" onClick={(event) => navigate(event, user.is_staff ? adminShopRoute : shopRoute)}>{user.is_staff ? 'Review shop applications' : user.role === 'SHOP_OWNER' ? 'Manage rental shop' : 'Apply as a rental shop'}</button>
+        {(user.is_staff || user.role === 'SHOP_OWNER' || user.shop_application_status) && <button className="profile-cancel" type="button" onClick={(event) => navigate(event, user.is_staff ? adminShopRoute : shopRoute)}>{user.is_staff ? 'Review shop applications' : user.role === 'SHOP_OWNER' ? 'Manage rental shop' : 'View shop application'}</button>}
         <button className="profile-cancel" type="button" onClick={onLogout}>Sign out</button>
       </div>
     </>}
@@ -422,7 +440,7 @@ function GoogleRegistration({ challenge, onAuthenticated, onCancel }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ challenge_id: challenge.challenge_id, name: name.trim(), password, otp }),
       })
-      onAuthenticated(data)
+      onAuthenticated(data, challenge.registration_type || 'CUSTOMER')
     } catch (error) {
       setNotice(error.message)
     } finally {
@@ -552,7 +570,7 @@ function EmailOtpVerification({ challenge, onAuthenticated, onCancel }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       })
-      onAuthenticated(data)
+      onAuthenticated(data, isPasswordReset ? undefined : (data.registration_type || challenge.registration_type || 'CUSTOMER'))
     } catch (error) {
       const messages = error.fieldErrors?.password
       if (messages) setPasswordError(Array.isArray(messages) ? messages.join(' ') : messages)
@@ -615,6 +633,7 @@ function AuthApp({ googleConfigured }) {
   const [auth, setAuth] = useState(null)
   const [verificationChallenge, setVerificationChallenge] = useState(null)
   const [sessionChecking, setSessionChecking] = useState(true)
+  const updateAuthenticatedUser = useCallback((user) => setAuth((current) => ({ ...current, user })), [])
 
   useEffect(() => {
     let active = true
@@ -670,14 +689,16 @@ function AuthApp({ googleConfigured }) {
   function navigate(event, nextPath) {
     if (event) event.preventDefault()
     window.history.pushState({}, '', nextPath)
-    setPath(nextPath)
+    setPath(window.location.pathname)
     window.scrollTo(0, 0)
   }
 
-  function onAuthenticated(data) {
+  function onAuthenticated(data, registrationType) {
     setVerificationChallenge(null)
     setAuth(data)
-    navigate(null, '/')
+    const selectedAccountType = registrationType || data.user?.account_type
+    const shopPath = data.user?.role === 'SHOP_OWNER' ? '/shop' : '/shop?onboarding=shop'
+    navigate(null, selectedAccountType === 'RENTAL_SHOP' ? shopPath : '/')
   }
 
   function onVerificationRequired(challenge) {
@@ -705,14 +726,15 @@ function AuthApp({ googleConfigured }) {
   if (auth?.user?.role === 'CUSTOMER' && /^\/(dashboard|bookings|payments|notifications)(\/.*)?$/.test(path)) return <CustomerHub user={auth.user} accessToken={auth.access} path={path} navigate={navigate} onLogout={logout} />
   if ([shopRoute, adminShopRoute].includes(path) && sessionChecking) return <AuthLayout><p className="session-loading" role="status">Checking your session…</p></AuthLayout>
   if ([shopRoute, adminShopRoute].includes(path) && !auth) return <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />
-  if (auth?.user && path === shopRoute) return <ShopPortal key="shop-dashboard" user={auth.user} accessToken={auth.access} isAdmin={auth.user.is_staff} onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onHome={(event) => navigate(event, '/')} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
+  if (auth?.user && path === shopRoute && (auth.user.is_staff || auth.user.role === 'SHOP_OWNER' || auth.user.shop_application_status || new URLSearchParams(window.location.search).get('onboarding') === 'shop')) return <ShopPortal key="shop-dashboard" user={auth.user} accessToken={auth.access} isAdmin={auth.user.is_staff} onUserUpdated={updateAuthenticatedUser} onHome={(event) => navigate(event, '/')} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
+  if (auth?.user && path === shopRoute) return <LandingPage user={auth.user} accessToken={auth.access} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
   if (auth?.user && path === adminShopRoute) return auth.user.is_staff
-    ? <ShopPortal user={auth.user} accessToken={auth.access} isAdmin onHome={(event) => navigate(event, '/')} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
+    ? <ShopPortal user={auth.user} accessToken={auth.access} isAdmin onUserUpdated={updateAuthenticatedUser} onHome={(event) => navigate(event, '/')} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
     : <LandingPage user={auth.user} accessToken={auth.access} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
   if (path === accountRoute && sessionChecking) return <AuthLayout><p className="session-loading" role="status">Checking your session…</p></AuthLayout>
   if (auth?.user && path === accountRoute) return auth.user.role === 'SHOP_OWNER'
-    ? <ShopPortal key="shop-owner-profile" user={auth.user} accessToken={auth.access} profileMode onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onHome={(event) => navigate(event, '/')} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
-    : <AccountPage user={auth.user} accessToken={auth.access} onUserUpdated={(user) => setAuth((current) => ({ ...current, user }))} onLogout={logout} navigate={navigate} />
+    ? <ShopPortal key="shop-owner-profile" user={auth.user} accessToken={auth.access} profileMode onUserUpdated={updateAuthenticatedUser} onHome={(event) => navigate(event, '/')} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
+    : <AccountPage user={auth.user} accessToken={auth.access} onUserUpdated={updateAuthenticatedUser} onLogout={logout} navigate={navigate} />
   if (auth?.user) return <LandingPage user={auth.user} accessToken={auth.access} onLogout={logout} onSwitchAccount={switchAccount} navigate={navigate} />
   if (auth) return <AuthLayout><p className="session-loading" role="status">Loading your account…</p></AuthLayout>
   if (path === accountRoute) return <SignIn navigate={navigate} onAuthenticated={onAuthenticated} onVerificationRequired={onVerificationRequired} googleConfigured={googleConfigured} />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, LoaderCircle, LocateFixed, Map as MapIcon, MapPin, Search } from 'lucide-react'
+import { ArrowLeft, ArrowRight, LoaderCircle, LocateFixed, MapPin, Search } from 'lucide-react'
 import LocationMap from '../components/LocationMapView.jsx'
 import { formatDistance, getShopDirectionsUrl } from '../utils/location.js'
 import { LandingNavigation } from './LandingPage.jsx'
@@ -22,18 +22,17 @@ function localDateTime(value) {
   return local.toISOString().slice(0, 16)
 }
 
-function VehicleCard({ vehicle, navigate, showLocation = false, onHighlightShop, selectedShopId }) {
+function VehicleCard({ vehicle, navigate, selectedShopId }) {
   const image = vehicle.images?.[0]
-  const location = showLocation ? (vehicle.shop.address || vehicle.shop.shop_name) : vehicle.shop.shop_name
   const formattedDistance = formatDistance(vehicle.distance_km)
-  const distance = formattedDistance ? `${formattedDistance} away` : null
-  return <a className={`market-vehicle-card${String(selectedShopId) === String(vehicle.shop.id) ? ' is-map-selected' : ''}`} href={`/vehicles/${vehicle.id}`} onMouseEnter={() => onHighlightShop?.(vehicle.shop.id)} onFocus={() => onHighlightShop?.(vehicle.shop.id)} onClick={(event) => navigate(event, `/vehicles/${vehicle.id}`)}>
+  const distance = formattedDistance
+  return <a className={`market-vehicle-card${String(selectedShopId) === String(vehicle.shop.id) ? ' is-map-selected' : ''}`} href={`/vehicles/${vehicle.id}`} onClick={(event) => navigate(event, `/vehicles/${vehicle.id}`)}>
     <div className="market-vehicle-image">{image ? <img src={image.image} alt={image.alt_text || `${vehicle.brand} ${vehicle.name}`} loading="lazy" /> : <span>{vehicle.category}</span>}{!vehicle.is_available && <span className="market-availability market-unavailable">Unavailable</span>}<span className="market-category">{vehicle.category}</span></div>
-    <div className="market-vehicle-content"><div className="market-vehicle-title"><div><p>{vehicle.brand}{vehicle.model ? ` · ${vehicle.model}` : ''}</p><h2>{vehicle.name}</h2></div><strong>{money(vehicle.rental_price ?? vehicle.daily_price)}<span> / {vehicle.pricing_unit || 'day'}</span></strong></div><div className="market-vehicle-meta"><span><MapPin aria-hidden="true" />{location}</span><span>{distance || <ArrowRight aria-hidden="true" />}</span></div></div>
+    <div className="market-vehicle-content"><div className="market-vehicle-title"><div><p>{vehicle.brand}{vehicle.model ? ` · ${vehicle.model}` : ''}</p><h2>{vehicle.name}</h2></div><strong>{money(vehicle.rental_price ?? vehicle.daily_price)}<span> / {vehicle.pricing_unit || 'day'}</span></strong></div>{distance && <div className="market-vehicle-meta"><span><MapPin aria-hidden="true" />{distance}</span></div>}</div>
   </a>
 }
 
-export function LocationDiscovery({ onClose = () => {}, location = null, onLocationChange = () => {}, radiusKm = 10, onRadiusChange = () => {}, vehicles = [], loadingVehicles = false, vehicleError = '', selectedShopId = null, onSelectShop = () => {}, navigate = () => {}, search = '', category = '' }) {
+export function LocationDiscovery({ onClose = () => {}, compact = false, location = null, onLocationChange = () => {}, radiusKm = 10, onRadiusChange = () => {}, vehicles = [], loadingVehicles = false, vehicleError = '', selectedShopId = null, onSelectShop = () => {}, navigate = () => {}, search = '', category = '' }) {
   const [shopResponse, setShopResponse] = useState({ key: null, shops: [], error: '' })
   const [shopVehiclesResponse, setShopVehiclesResponse] = useState({ shopId: null, vehicles: [], error: '' })
   const [busy, setBusy] = useState(false)
@@ -53,6 +52,7 @@ export function LocationDiscovery({ onClose = () => {}, location = null, onLocat
   useEffect(() => {
     let active = true
     const controller = new AbortController()
+    if (compact && !location) { setShopResponse({ key: shopQueryKey, shops: [], error: '' }); return () => { active = false; controller.abort() } }
     fetch(`/api/auth/shops/locations/?${shopQueryKey}`, { signal: controller.signal })
       .then(async (response) => {
         const data = await response.json().catch(() => [])
@@ -66,7 +66,7 @@ export function LocationDiscovery({ onClose = () => {}, location = null, onLocat
 
   function requestLocation() {
     if (!navigator.geolocation) {
-      setMessage('Location services are unavailable in this browser. You can select a point on the map instead.')
+      setMessage(compact ? 'Location services are unavailable in this browser. You can continue browsing all vehicles.' : 'Location services are unavailable in this browser. You can select a point on the map instead.')
       return
     }
     setBusy(true); setMessage('')
@@ -74,11 +74,11 @@ export function LocationDiscovery({ onClose = () => {}, location = null, onLocat
       ({ coords }) => { onLocationChange({ latitude: coords.latitude, longitude: coords.longitude, label: 'Current location', source: 'device' }); setBusy(false); setMessage('Your location is shown for this visit only.') },
       (error) => {
         const messages = {
-          1: 'Location permission was denied. You can still browse or choose a location on the map.',
-          2: 'Your location could not be determined. Try again or choose a location on the map.',
-          3: 'Finding your location took too long. Try again or choose a location on the map.',
+          1: compact ? 'Location permission was denied. You can continue browsing all vehicles.' : 'Location permission was denied. You can still browse or choose a location on the map.',
+          2: compact ? 'Your location could not be determined. Try again, or continue browsing all vehicles.' : 'Your location could not be determined. Try again or choose a location on the map.',
+          3: compact ? 'Finding your location took too long. Try again, or continue browsing all vehicles.' : 'Finding your location took too long. Try again or choose a location on the map.',
         }
-        setMessage(messages[error.code] || 'Your location could not be determined. You can choose a point on the map instead.')
+        setMessage(messages[error.code] || (compact ? 'Your location could not be determined. You can continue browsing all vehicles.' : 'Your location could not be determined. You can choose a point on the map instead.'))
         setBusy(false)
       },
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
@@ -117,6 +117,21 @@ export function LocationDiscovery({ onClose = () => {}, location = null, onLocat
     if (!loadingShops && selectedShopId && !locatedShopIds.split(',').includes(String(selectedShopId))) onSelectShop(null)
   }, [locatedShopIds, loadingShops, onSelectShop, selectedShopId])
 
+  if (compact) return <section className="market-location-card" aria-label="Find best matches near me">
+    <div className="market-location-card-heading"><span className="market-location-card-icon"><LocateFixed aria-hidden="true" /></span><h2>Find Best Matches Near Me</h2></div>
+    <button type="button" className="market-location-button" onClick={requestLocation} disabled={busy}><LocateFixed aria-hidden="true" />{busy ? 'Finding your location…' : 'Use My Current Location'}</button>
+    <p className="market-location-description">Discover available vehicles near you.</p>
+    {location && <>
+      <p className="market-location-temporary"><MapPin aria-hidden="true" />Your location is used for this visit only.</p>
+      <label className="market-radius-control">Search radius<select value={radiusKm} onChange={(event) => onRadiusChange(Number(event.target.value))}><option value={5}>5 km</option><option value={10}>10 km</option><option value={20}>20 km</option><option value={50}>50 km</option></select></label>
+      {loadingShops && <p className="market-state" role="status">Finding nearby rental shops…</p>}{shopError && <p className="market-location-message market-error" role="alert">{shopError}</p>}
+      {!loadingShops && !shopError && shops.length > 0 && <div className="market-mini-map"><LocationMap shops={shops} center={mapCenter} zoom={12} customerLocation={location} selectedShopId={selectedShopId} onShopSelect={onSelectShop} /></div>}
+      {!loadingShops && !shopError && !shops.length && <p className="market-location-message">No nearby rental shops have shared a map location.</p>}{message && <p className="market-location-message" role="status">{message}</p>}
+      <button type="button" className="market-clear-location" onClick={() => { onLocationChange(null); onSelectShop(null); setMessage('') }}>Clear nearby results</button>
+    </>}
+    {message && <p className="market-location-message" role="status">{message}</p>}
+  </section>
+
   return <section className="market-map-panel" aria-label="Explore shops on map">
     <div className="market-map-toolbar"><div><h2>{location ? `Shops within ${radiusKm} km` : 'Rental shops'}</h2><p>{loadingShops ? 'Loading shop locations…' : `${shops.length} ${shops.length === 1 ? 'shop' : 'shops'} on the map`}</p></div><div><button type="button" className="market-location-button" onClick={requestLocation} disabled={busy}><LocateFixed aria-hidden="true" />{busy ? 'Finding you…' : location?.source === 'device' ? 'Update my location' : 'Use my location'}</button><button type="button" className="market-map-toggle" onClick={() => { if (!location) onLocationChange({ latitude: 27.7172, longitude: 85.324, label: 'Selected map location', source: 'manual' }); setMessage('Choose or move the pin to set a temporary location.') }}>{location?.source === 'manual' ? 'Change location' : 'Select on map'}</button>{location && <button type="button" className="market-map-toggle" onClick={() => { onLocationChange(null); setMessage('Location filter cleared. Showing all vehicles.') }}>Clear location</button>}<button type="button" className="market-map-toggle" onClick={onClose}>View list</button></div></div>
     {message && <p className="market-location-message" role="status">{message}</p>}
@@ -150,11 +165,11 @@ export function ListingPage({ user = null, accessToken = null, onLogout = () => 
   const [maximumPrice, setMaximumPrice] = useState(initialQuery.get('daily_price__lte') || '')
   const [refresh, setRefresh] = useState(0)
   const [applyingFilters, setApplyingFilters] = useState(false)
-  const [viewMode, setViewMode] = useState('list')
   const [locationQuery, setLocationQuery] = useState('')
   const [locationResults, setLocationResults] = useState([])
   const [locationSearchBusy, setLocationSearchBusy] = useState(false)
   const [locationError, setLocationError] = useState('')
+  const [nearestLocationBusy, setNearestLocationBusy] = useState(false)
   const requestedSort = initialQuery.get('sort') || 'default'
   const [sort, setSort] = useState(requestedSort === 'nearest' && !location ? 'default' : requestedSort)
   const [selectedShopId, setSelectedShopId] = useState(null)
@@ -166,7 +181,6 @@ export function ListingPage({ user = null, accessToken = null, onLogout = () => 
   const [endsAtInput, setEndsAtInput] = useState(initialEndInput)
   const [startsAt, setStartsAt] = useState(initialStartInput)
   const [endsAt, setEndsAt] = useState(initialEndInput)
-  const [includeUnavailable, setIncludeUnavailable] = useState(initialQuery.get('include_unavailable') === 'true')
   const applyingFiltersRef = useRef(false)
 
   const vehicleParams = new URLSearchParams()
@@ -174,7 +188,6 @@ export function ListingPage({ user = null, accessToken = null, onLogout = () => 
   if (category) vehicleParams.set('category', category)
   if (minimumPrice) vehicleParams.set('daily_price__gte', minimumPrice)
   if (maximumPrice) vehicleParams.set('daily_price__lte', maximumPrice)
-  if (includeUnavailable) vehicleParams.set('include_unavailable', 'true')
   if (location) {
     vehicleParams.set('latitude', location.latitude)
     vehicleParams.set('longitude', location.longitude)
@@ -221,11 +234,10 @@ export function ListingPage({ user = null, accessToken = null, onLogout = () => 
       params.set('starts_at', new Date(startsAt).toISOString())
       params.set('ends_at', new Date(endsAt).toISOString())
     }
-    if (includeUnavailable) params.set('include_unavailable', 'true')
     if (sort !== 'default') params.set('sort', sort)
     const query = params.toString()
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
-  }, [category, endsAt, includeUnavailable, maximumPrice, minimumPrice, search, sort, startsAt])
+  }, [category, endsAt, maximumPrice, minimumPrice, search, sort, startsAt])
 
   function changePrice(which, rawValue) {
     const value = rawValue.startsWith('-') ? '0' : rawValue.replace(/\D/g, '')
@@ -299,7 +311,6 @@ export function ListingPage({ user = null, accessToken = null, onLogout = () => 
     setEndsAtInput('')
     setStartsAt('')
     setEndsAt('')
-    setIncludeUnavailable(false)
     setRefresh((current) => current + 1)
   }
 
@@ -321,25 +332,58 @@ export function ListingPage({ user = null, accessToken = null, onLogout = () => 
     setLocationResults([])
     setLocationError('')
     setSelectedShopId(null)
-    setViewMode('map')
   }
 
-  const hasSelectedFilters = Boolean(search.trim() || category || minimumPrice || maximumPrice || location || startsAt || endsAt || sort !== 'default' || includeUnavailable)
-  const activeFilterLabels = [search && `Search: ${search}`, category && `Type: ${category}`, minimumPrice && `Min NPR ${minimumPrice}`, maximumPrice && `Max NPR ${maximumPrice}`, location && `Within ${radiusKm} km of ${location.label || 'selected location'}`, startsAt && 'Rental dates', sort !== 'default' && `Sort: ${sort.replace('_', ' ')}`, includeUnavailable && 'Including unavailable'].filter(Boolean)
-  const sortedVehicles = sort === 'default' ? [...vehicles].sort((first, second) => first.name.localeCompare(second.name, undefined, { sensitivity: 'base' })) : vehicles
+  function selectSort(value) {
+    if (value !== 'nearest' || location) {
+      setSort(value)
+      return
+    }
+
+    if (!navigator.geolocation) {
+      setLocationError('Location services are unavailable in this browser. Search for a shop or address to sort by distance.')
+      return
+    }
+
+    setNearestLocationBusy(true)
+    setLocationError('')
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setLocation({ latitude: coords.latitude, longitude: coords.longitude, label: 'Current location', source: 'device' })
+        setLocationQuery('Current location')
+        setSelectedShopId(null)
+        setSort('nearest')
+        setNearestLocationBusy(false)
+      },
+      (error) => {
+        const messages = {
+          1: 'Location permission was denied. Allow location access in your browser, or search for a shop or address.',
+          2: 'Your location could not be determined. Try again or search for a shop or address.',
+          3: 'Finding your location took too long. Try again or search for a shop or address.',
+        }
+        setLocationError(messages[error.code] || 'Your location could not be determined. Try again or search for a shop or address.')
+        setNearestLocationBusy(false)
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+    )
+  }
+
+  const hasSelectedFilters = Boolean(search.trim() || category || minimumPrice || maximumPrice || location || startsAt || endsAt || sort !== 'default')
+  const activeFilterLabels = [search && `Search: ${search}`, category && `Type: ${category}`, minimumPrice && `Min NPR ${minimumPrice}`, maximumPrice && `Max NPR ${maximumPrice}`, location && `Within ${radiusKm} km of ${location.label || 'selected location'}`, startsAt && 'Rental dates', sort !== 'default' && `Sort: ${sort.replace('_', ' ')}`].filter(Boolean)
+  const sortedVehicles = sort === 'default' ? [...vehicles].sort((first, second) => location ? Number(first.distance_km ?? Infinity) - Number(second.distance_km ?? Infinity) || first.name.localeCompare(second.name, undefined, { sensitivity: 'base' }) : first.name.localeCompare(second.name, undefined, { sensitivity: 'base' })) : vehicles
 
   return <MarketplaceLayout user={user} accessToken={accessToken} onLogout={onLogout} onSwitchAccount={onSwitchAccount} navigate={navigate}><main className="vehicle-marketplace">
     <section className="market-results">
       <aside className="market-filter-sidebar" aria-label="Vehicle search and filters">
+        <div className="market-filter-card">
         <form className="market-filters" onSubmit={submitSearch}>
         <label className="market-category-select">
           <span>Vehicle type</span>
           <select value={categoryInput} onChange={(event) => setCategoryInput(event.target.value)}><option value="">All vehicle types</option><option value="motorcycle">Motorcycles</option><option value="scooter">Scooters</option><option value="car">Cars</option><option value="suv">SUVs</option></select>
         </label>
-        <label className="market-category-select market-sort-control"><span>Sort by</span><select value={sort} onChange={(event) => setSort(event.target.value)}><option value="default">Default order</option><option value="relevance">Most relevant</option><option value="price_asc">Lowest price</option><option value="price_desc">Highest price</option><option value="nearest" disabled={!location}>Nearest first</option></select></label>
+        <label className="market-category-select market-sort-control"><span>Sort by</span><select value={sort} disabled={nearestLocationBusy} onChange={(event) => selectSort(event.target.value)}><option value="default">Default order</option><option value="relevance">Most relevant</option><option value="price_asc">Lowest price</option><option value="price_desc">Highest price</option><option value="nearest">{nearestLocationBusy ? 'Getting your location…' : 'Nearest first'}</option></select></label>
         <div className="market-location-search-control"><label htmlFor="market-location-query">Shop or address</label><div className="market-search-field"><input id="market-location-query" value={locationQuery} onChange={(event) => setLocationQuery(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); searchLocation() } }} placeholder="Search a city or neighborhood" /><button className="market-search-submit" type="button" onClick={searchLocation} disabled={!locationQuery.trim() || locationSearchBusy} aria-label="Search locations">{locationSearchBusy ? <LoaderCircle className="location-spin" aria-hidden="true" /> : <Search aria-hidden="true" />}</button></div>{locationResults.length > 0 && <ul className="market-location-results">{locationResults.map((result) => <li key={`${result.place_id}-${result.lat}`}><button type="button" onClick={() => selectAddress(result)}><MapPin aria-hidden="true" /><span>{result.display_name}</span></button></li>)}</ul>}{locationError && <p role="alert">{locationError}</p>}{location && <button type="button" className="market-clear-location" onClick={() => { setLocation(null); setLocationQuery(''); setSelectedShopId(null); if (sort === 'nearest') setSort('default') }}>Clear location filter</button>}</div>
         <div className="market-rental-dates"><label>Pickup<input type="datetime-local" value={startsAtInput} onChange={(event) => setStartsAtInput(event.target.value)} /></label><label>Return<input type="datetime-local" value={endsAtInput} onChange={(event) => setEndsAtInput(event.target.value)} /></label></div>
-        <label className="market-availability-control"><input type="checkbox" checked={includeUnavailable} onChange={(event) => setIncludeUnavailable(event.target.checked)} /> Include currently unavailable vehicles</label>
         <div className="market-price-range">
           <div className="market-price-range-heading"><span>Daily price</span></div>
           <div className="market-price-inputs">
@@ -354,13 +398,12 @@ export function ListingPage({ user = null, accessToken = null, onLogout = () => 
         <button className="market-apply-button" type="submit" disabled={applyingFilters}>{applyingFilters && <span className="button-spinner" aria-hidden="true" />}{applyingFilters ? 'Applying filters…' : 'Apply filters'}</button>
         {hasSelectedFilters && <button className="market-reset-button" type="button" onClick={resetFilters} disabled={applyingFilters}>Clear filters</button>}
         </form>
+        </div>
       </aside>
       <div className="market-listings">
-        <div className="market-view-switch"><button type="button" className={viewMode === 'list' ? 'is-active' : ''} onClick={() => setViewMode('list')}>Vehicles</button><button type="button" className={viewMode === 'map' ? 'is-active' : ''} onClick={() => setViewMode('map')}><MapIcon aria-hidden="true" /> Map</button></div>
         {activeFilterLabels.length > 0 && <div className="market-active-filters" aria-label="Active filters">{activeFilterLabels.map((label) => <span key={label}>{label}</span>)}<button type="button" onClick={resetFilters}>Clear all</button></div>}
-        {viewMode === 'map' && <LocationDiscovery onClose={() => setViewMode('list')} location={location} onLocationChange={(next) => { setLocation(next); setSelectedShopId(null); if (!next) { setLocationQuery(''); if (sort === 'nearest') setSort('default') } else if (next.source === 'address') setLocationQuery(next.label) }} radiusKm={radiusKm} onRadiusChange={(nextRadius) => { setRadiusKm(nextRadius); setSelectedShopId(null) }} vehicles={sortedVehicles} loadingVehicles={loading} vehicleError={error} selectedShopId={selectedShopId} onSelectShop={setSelectedShopId} navigate={navigate} search={search} category={category} />}
         {filterValidationError && <p className="market-state market-error" role="alert">{filterValidationError}</p>}
-        {viewMode === 'list' && <><p className="market-count">{loading ? 'Loading vehicles…' : `${sortedVehicles.length} ${sortedVehicles.length === 1 ? 'vehicle' : 'vehicles'} found`}</p>{error ? <p className="market-state market-error" role="alert">{error}</p> : loading ? <p className="market-state" role="status">Loading available vehicles…</p> : sortedVehicles.length ? <div className="market-vehicle-grid">{sortedVehicles.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} navigate={navigate} showLocation={Boolean(location)} onHighlightShop={setSelectedShopId} selectedShopId={selectedShopId} />)}</div> : <div className="market-empty"><h2>{location ? `No vehicles within ${radiusKm} km` : 'No vehicles found'}</h2><p>{location ? 'Try a larger radius, choose another location, or clear the location filter.' : 'Try a different search or category.'}</p><button type="button" onClick={resetFilters}>Clear filters</button></div>}</>}
+        <p className="market-count">{loading ? 'Loading vehicles…' : `${sortedVehicles.length} ${sortedVehicles.length === 1 ? 'vehicle' : 'vehicles'} found`}</p>{error ? <p className="market-state market-error" role="alert">{error}</p> : loading ? <p className="market-state" role="status">Loading available vehicles…</p> : sortedVehicles.length ? <div className="market-vehicle-grid">{sortedVehicles.map((vehicle) => <VehicleCard key={vehicle.id} vehicle={vehicle} navigate={navigate} showLocation={Boolean(location)} onHighlightShop={setSelectedShopId} selectedShopId={selectedShopId} />)}</div> : <div className="market-empty"><h2>{location ? `No vehicles within ${radiusKm} km` : 'No vehicles found'}</h2><p>{location ? 'Try a larger radius, choose another location, or clear the location filter.' : 'Try a different search or category.'}</p><button type="button" onClick={resetFilters}>Clear filters</button></div>}
       </div>
     </section>
   </main></MarketplaceLayout>
@@ -438,12 +481,6 @@ function DetailPage({ vehicleId, user, accessToken, onLogout, onSwitchAccount, n
 
   const mainImage = vehicle.images?.[selectedImage]
   const galleryImages = vehicle.images?.filter((_, index) => index !== selectedImage) || []
-  const galleryOverview = [
-    ['Type', vehicle.category],
-    ['Transmission', vehicle.transmission],
-    ['Seats', vehicle.seating_capacity],
-    ['Fuel', vehicle.fuel_type],
-  ].filter(([, value]) => value !== null && value !== undefined && value !== '')
   const specifications = [
     ['Model', vehicle.model],
     ['Registration number', vehicle.registration_number],
@@ -496,7 +533,7 @@ function DetailPage({ vehicleId, user, accessToken, onLogout, onSwitchAccount, n
             const index = vehicle.images.findIndex((item) => item.id === image.id)
             return <button type="button" className="vehicle-gallery-photo" key={image.id} onClick={() => setSelectedImage(index)} aria-label={`Show image ${index + 1}`}><img src={image.image} alt={image.alt_text || `${vehicle.brand} ${vehicle.name}, photo ${index + 1}`} /><span>Photo {index + 1}</span></button>
           })}</div>}
-          {(galleryOverview.length > 0 || vehicle.description) && <section className="vehicle-gallery-overview" aria-label="Vehicle overview"><div className="vehicle-gallery-overview-title"><p className="market-eyebrow">VEHICLE OVERVIEW</p>{galleryOverview.length > 0 && <span>{galleryOverview.length} key details</span>}</div>{galleryOverview.length > 0 && <dl>{galleryOverview.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}{vehicle.description && <p className="vehicle-gallery-description">{vehicle.description}</p>}</section>}
+          <section className="vehicle-gallery-overview" aria-label="Vehicle overview"><div className="vehicle-gallery-overview-title"><p className="market-eyebrow">VEHICLE OVERVIEW</p></div><p className="vehicle-gallery-description">{vehicle.description || 'The rental partner has not added a description for this vehicle yet.'}</p></section>
         </div>
         <div className="vehicle-detail-summary">
           <div className="vehicle-detail-badges"><span className="vehicle-detail-category">{vehicle.category}</span><span className={`vehicle-detail-availability${vehicle.is_available ? '' : ' is-unavailable'}`}><i />{vehicle.is_available ? 'Available to rent' : 'Currently unavailable'}</span></div>

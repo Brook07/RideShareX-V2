@@ -17,11 +17,11 @@ function MarketplaceHarness() {
 }
 
 describe('Vehicle discovery filters', () => {
-  it('combines marketplace filters with address radius, sorting, and map results', async () => {
+  it('combines marketplace filters with address radius and the integrated map without a map mode switch', async () => {
     const fetchMock = vi.fn(async (input) => {
       const url = String(input)
       if (url.includes('/api/auth/geocode/')) return { ok: true, json: async () => [{ place_id: 7, lat: '27.7172', lon: '85.324', display_name: 'Thamel, Kathmandu' }] }
-      if (url.includes('/api/auth/shops/locations/')) return { ok: true, json: async () => [] }
+      if (url.includes('/api/auth/shops/locations/')) return { ok: true, json: async () => [{ id: 9, shop_name: 'Green Rentals', address: 'Thamel', latitude: 27.71, longitude: 85.32 }] }
       return { ok: true, json: async () => [] }
     })
     global.fetch = fetchMock
@@ -42,6 +42,8 @@ describe('Vehicle discovery filters', () => {
     fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'nearest' } })
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('radius_km=20') && String(url).includes('sort=nearest'))).toBe(true))
     expect(screen.getByTestId('discovery-map')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Nearby vehicles' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Clear nearby results' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Map' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Apply filters' })).toBeTruthy()
   })
 })

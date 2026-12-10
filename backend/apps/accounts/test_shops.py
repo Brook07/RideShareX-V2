@@ -1,6 +1,8 @@
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 from rest_framework.test import APIRequestFactory
 from rest_framework import status
@@ -46,8 +48,32 @@ class RentalShopWorkflowTests(TestCase):
         shop = RentalShop.objects.get(owner=self.customer)
         self.assertEqual(shop.approval_status, RentalShop.ApprovalStatus.PENDING)
         self.assertEqual(self.customer.role, 'CUSTOMER')
+        self.customer.refresh_from_db()
+        self.assertEqual(self.customer.account_type, 'RENTAL_SHOP')
         self.assertEqual(response.data['shop']['approval_status'], 'pending')
         self.assertEqual(self.client.get('/api/auth/shops/application/').data['shop']['id'], shop.pk)
+
+    def test_shop_application_accepts_registration_document(self):
+        self.authenticate(self.customer)
+        document = SimpleUploadedFile('registration.pdf', b'%PDF-1.4 test', content_type='application/pdf')
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            response = self.client.post(
+                '/api/auth/shops/application/',
+                {**self.application_data(), 'business_registration_document': document},
+                format='multipart',
+            )
+
+            self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+            shop = RentalShop.objects.get(owner=self.customer)
+            self.assertTrue(shop.business_registration_document.name.endswith('registration.pdf'))
+            self.assertEqual(response.data['shop']['business_registration_document'], f'/api/auth/shops/{shop.pk}/document/')
+            download = self.client.get(response.data['shop']['business_registration_document'])
+            self.assertEqual(download.status_code, status.HTTP_200_OK)
+            self.assertEqual(b''.join(download.streaming_content), b'%PDF-1.4 test')
+            self.authenticate(self.other_customer)
+            forbidden = self.client.get(response.data['shop']['business_registration_document'])
+            self.assertEqual(forbidden.status_code, status.HTTP_403_FORBIDDEN)
+            shop.business_registration_document.delete(save=False)
 
     def test_customer_cannot_submit_a_second_pending_application(self):
         RentalShop.objects.create(owner=self.customer, **self.application_data())

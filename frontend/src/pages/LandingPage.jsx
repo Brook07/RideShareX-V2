@@ -38,7 +38,11 @@ export function LandingNavigation({ user, accessToken, onLogout, onSwitchAccount
   const closeProfile = () => setProfileOpen(false)
   const initials = (user?.name || user?.email || '?').split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
   const shopPath = '/shop'
-  const visibleNavigation = navigation.filter((item) => item.href !== '/shop' || user?.role !== 'SHOP_OWNER')
+  const visibleNavigation = navigation.filter((item) => {
+    if (item.href !== '/shop' || !user) return true
+    if (user.role === 'SHOP_OWNER') return false
+    return user.is_staff || Boolean(user.shop_application_status)
+  })
 
   return <header className="landing-header">
     <Brand inverse navigate={navigate} />
@@ -50,7 +54,7 @@ export function LandingNavigation({ user, accessToken, onLogout, onSwitchAccount
         setActiveHref(item.href)
         closeMenu()
         if (item.href.startsWith('/') || window.location.pathname !== '/') navigate(event, item.href.startsWith('#') ? '/' : item.href)
-      }}><item.icon aria-hidden="true" />{item.label}</a>)}</div>
+      }}><item.icon aria-hidden="true" />{item.href === '/shop' && user?.shop_application_status ? 'Shop application' : item.label}</a>)}</div>
       <div className="landing-nav-actions">{user ? <>
         {user.role === 'SHOP_OWNER' && <a className="landing-button landing-button-shop" href={shopPath} onClick={(event) => { closeMenu(); navigate(event, shopPath) }}><Store aria-hidden="true" />Shop dashboard</a>}
       </> : <><a className="landing-login-link" href="/signin" onClick={(event) => { closeMenu(); navigate(event, '/signin') }}>Sign in</a><a className="landing-button landing-button-light" href="/signup" onClick={(event) => { closeMenu(); navigate(event, '/signup') }}>Get started <ArrowUpRight aria-hidden="true" /></a></>}</div>
@@ -61,7 +65,7 @@ export function LandingNavigation({ user, accessToken, onLogout, onSwitchAccount
         <span className="landing-profile-avatar">{user.picture ? <img src={user.picture} alt="" referrerPolicy="no-referrer" /> : initials || <UserRound aria-hidden="true" />}</span><span className="landing-profile-name">{(user.name || user.email).split(' ')[0]}</span><ChevronDown aria-hidden="true" />
       </button>
       {profileOpen && <div className="landing-profile-menu">
-        {user.role === 'CUSTOMER' && <><a href="/dashboard" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/dashboard') }}><CarFront aria-hidden="true" /> Customer dashboard</a><a href="/bookings" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/bookings') }}><CalendarDays aria-hidden="true" /> My bookings</a><a href="/notifications" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/notifications') }}><Bell aria-hidden="true" /> Notifications</a></>}
+        {user.role === 'CUSTOMER' && <><a href="/dashboard" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/dashboard') }}><CarFront aria-hidden="true" /> Customer dashboard</a><a href="/bookings" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/bookings') }}><CalendarDays aria-hidden="true" /> My bookings</a><a href="/notifications" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/notifications') }}><Bell aria-hidden="true" /> Notifications</a>{user.shop_application_status && <a href="/shop" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/shop') }}><Store aria-hidden="true" /> Shop application</a>}</>}
         <a href="/account" onClick={(event) => { closeMenu(); closeProfile(); navigate(event, '/account') }}><UserRound aria-hidden="true" /> My profile</a>
         <button type="button" onClick={() => { closeMenu(); closeProfile(); onSwitchAccount?.() }}><ArrowLeftRight aria-hidden="true" /> Switch account</button>
         <button type="button" onClick={() => { closeMenu(); closeProfile(); onLogout() }}><LogOut aria-hidden="true" /> Sign out</button>
@@ -209,14 +213,14 @@ function HowItWorks() {
   return <section id="how-it-works" className="landing-how-section"><div className="how-section-inner"><div className="how-section-heading"><span className="landing-eyebrow">A simpler way to get there</span><h2>From search to<br /><em>set for the road.</em></h2><p>Find a vehicle, send a booking request, and follow updates in one place.</p></div><div className="how-steps">{steps.map(({ icon: Icon, title, text }, index) => <motion.article className="how-step" key={title} variants={reveal} initial="hidden" whileInView="visible" viewport={{ once: true, amount: .3 }} transition={{ delay: index * .08 }}><span className="how-step-number">0{index + 1}</span><span className="how-step-icon"><Icon aria-hidden="true" /></span><h3>{title}</h3><p>{text}</p></motion.article>)}</div></div></section>
 }
 
-function LandingFooter({ navigate }) {
+function LandingFooter({ navigate, user }) {
   const pageUrl = typeof window === 'undefined' ? '' : encodeURIComponent(window.location.href)
   const shareText = encodeURIComponent('Find your next ride with RideShareX.')
   return <footer className="landing-footer">
     <div className="landing-footer-main">
       <div className="landing-footer-brand-block"><Brand navigate={navigate} /><p>Making every journey easier with convenient vehicle rentals and trusted rental partners.</p></div>
       <div className="landing-footer-column"><h3>Explore</h3><a href="#home">Home</a><a href="/vehicles">Vehicles</a><a href="/vehicles">Vehicle categories</a><a href="#how-it-works">How it works</a></div>
-      <div className="landing-footer-column"><h3>Partners</h3><a href="/shop">Become a partner</a><a href="/signin">Rental shop login</a><a href="/shop">Partner dashboard</a></div>
+      {(!user || user.is_staff || user.role === 'SHOP_OWNER' || user.shop_application_status) && <div className="landing-footer-column"><h3>Partners</h3>{!user ? <><a href="/shop">Become a partner</a><a href="/signin">Rental shop login</a></> : user.is_staff ? <a href="/shop/admin">Review applications</a> : user.role === 'SHOP_OWNER' ? <a href="/shop">Shop dashboard</a> : <a href="/shop">Shop application</a>}</div>}
       <div className="landing-footer-column"><h3>Support</h3><a href="mailto:hello@ridesharex.com">Contact us</a><a href="mailto:hello@ridesharex.com?subject=RideShareX%20support">Ask a question</a></div>
       <div className="landing-footer-social"><h3>Share RideShareX</h3><div><a href={`https://www.facebook.com/sharer/sharer.php?u=${pageUrl}`} target="_blank" rel="noreferrer" aria-label="Share on Facebook"><UsersRound aria-hidden="true" /></a><a href={`https://twitter.com/intent/tweet?url=${pageUrl}&text=${shareText}`} target="_blank" rel="noreferrer" aria-label="Share on X"><ArrowUpRight aria-hidden="true" /></a><a href={`mailto:?subject=RideShareX&body=${shareText}%20${pageUrl}`} aria-label="Share by email"><Mail aria-hidden="true" /></a></div></div>
     </div>
@@ -250,6 +254,6 @@ export default function LandingPage({ user = null, accessToken, onLogout, onSwit
     <WhyRideShareX vehicles={vehicles} />
     <PartnerStrip partners={partners} />
     <HowItWorks />
-    <LandingFooter navigate={navigate} />
+    <LandingFooter navigate={navigate} user={user} />
   </main></MotionConfig>
 }

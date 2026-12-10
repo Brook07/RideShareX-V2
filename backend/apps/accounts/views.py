@@ -15,6 +15,7 @@ from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
 from django.core.validators import EmailValidator
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from google.auth.exceptions import GoogleAuthError
@@ -64,14 +65,17 @@ def gmail_configuration_error():
 
 
 def user_payload(user):
+	shop_application_status = RentalShop.objects.filter(owner_id=user.pk).values_list('approval_status', flat=True).first()
 	return {
 		'id': user.pk,
 		'email': user.email,
 		'name': user.get_full_name().strip() or user.email,
 		'role': user.role,
+		'account_type': user.account_type,
 		'phone_number': user.phone_number,
 		'picture': user.google_picture_url or None,
 		'is_staff': user.is_staff or user.is_superuser,
+		'shop_application_status': shop_application_status,
 	}
 
 
@@ -203,6 +207,7 @@ def google_registration_response(challenge, now):
 		'challenge_id': str(challenge.pk),
 		'email': challenge.email,
 		'purpose': challenge.purpose,
+		'registration_type': challenge.registration_type,
 		'resend_after': max(0, int((resend_at - now).total_seconds()) + 1),
 	})
 
@@ -268,6 +273,9 @@ class RegisterView(APIView):
 		name = str(request.data.get('name', '')).strip()
 		email = str(request.data.get('email', '')).strip().lower()
 		password = request.data.get('password', '')
+		registration_type = request.data.get('registration_type', 'CUSTOMER')
+		if registration_type not in ('CUSTOMER', 'RENTAL_SHOP'):
+			return Response({'registration_type': ['Choose Customer or Rental Shop.']}, status=status.HTTP_400_BAD_REQUEST)
 		if not name or len(name) > 150:
 			return Response({'name': ['Enter your name.']}, status=status.HTTP_400_BAD_REQUEST)
 		if not validate_email(email):
@@ -304,6 +312,7 @@ class RegisterView(APIView):
 			challenge = GoogleRegistrationChallenge.objects.create(
 				email=email,
 				purpose='email_registration',
+				registration_type=registration_type,
 				name=name,
 				password_hash=make_password(password),
 				otp_hash='',
@@ -312,7 +321,8 @@ class RegisterView(APIView):
 			)
 		challenge.name = name
 		challenge.password_hash = make_password(password)
-		challenge.save(update_fields=['name', 'password_hash'])
+		challenge.registration_type = registration_type
+		challenge.save(update_fields=['name', 'password_hash', 'registration_type'])
 		try:
 			issue_otp(
 				challenge,
@@ -328,6 +338,7 @@ class RegisterView(APIView):
 			'challenge_id': str(challenge.pk),
 			'email': challenge.email,
 			'purpose': challenge.purpose,
+			'registration_type': challenge.registration_type,
 			'resend_after': int(OTP_RESEND_COOLDOWN.total_seconds()),
 		}, status=status.HTTP_202_ACCEPTED)
 
@@ -358,6 +369,7 @@ class EmailRegistrationCompleteView(APIView):
 					return Response({'detail': 'This verification session has expired.'}, status=status.HTTP_410_GONE)
 				if User.objects.filter(email=challenge.email).exists():
 					return email_conflict_response()
+				registration_type = challenge.registration_type
 				name_parts = challenge.name.split(maxsplit=1)
 				user = User.objects.create_user(
 					username=challenge.email,
@@ -368,13 +380,16 @@ class EmailRegistrationCompleteView(APIView):
 				)
 				user.password = challenge.password_hash
 				user.is_verified = True
-				user.save(update_fields=['password', 'is_verified'])
+				user.account_type = registration_type
+				user.save(update_fields=['password', 'is_verified', 'account_type'])
 				challenge.delete()
 		except GoogleRegistrationChallenge.DoesNotExist:
 			return Response({'detail': 'This verification session has expired.'}, status=status.HTTP_410_GONE)
 		except IntegrityError:
 			return email_conflict_response()
-		return auth_response(user, status.HTTP_201_CREATED)
+		response = auth_response(user, status.HTTP_201_CREATED)
+		response.data['registration_type'] = registration_type
+		return response
 
 
 class LoginView(APIView):
@@ -441,6 +456,10 @@ class GoogleLoginView(APIView):
 				user.save(update_fields=['google_picture_url'])
 			return auth_response(user)
 
+		registration_type = request.data.get('registration_type', 'CUSTOMER')
+		if registration_type not in ('CUSTOMER', 'RENTAL_SHOP'):
+			return Response({'registration_type': ['Choose Customer or Rental Shop.']}, status=status.HTTP_400_BAD_REQUEST)
+
 		user = User.objects.filter(email=email).first()
 		if user is not None:
 			if user.google_sub and user.google_sub != google_sub:
@@ -464,19 +483,22 @@ class GoogleLoginView(APIView):
 			challenge.email = email
 			challenge.google_picture_url = picture_url
 			if reset_otp_window_if_expired(challenge, now):
+				challenge.registration_type = registration_type
 				challenge.save(update_fields=[
-					'email', 'google_picture_url', 'window_started_at', 'send_count', 'attempts', 'last_sent_at',
+					'email', 'google_picture_url', 'registration_type', 'window_started_at', 'send_count', 'attempts', 'last_sent_at',
 				])
 			elif challenge.last_sent_at:
 				challenge.save(update_fields=['email', 'google_picture_url'])
 				return google_registration_response(challenge, now)
 			else:
-				challenge.save(update_fields=['email', 'google_picture_url'])
+				challenge.registration_type = registration_type
+				challenge.save(update_fields=['email', 'google_picture_url', 'registration_type'])
 		else:
 			challenge = GoogleRegistrationChallenge.objects.create(
 				email=email,
 				google_sub=google_sub,
 				google_picture_url=picture_url,
+				registration_type=registration_type,
 				otp_hash='',
 				expires_at=now,
 				window_started_at=now,
@@ -664,6 +686,7 @@ class GoogleRegistrationCompleteView(APIView):
 					'attempts_remaining': OTP_MAX_ATTEMPTS - challenge.attempts,
 					}, status=status.HTTP_400_BAD_REQUEST)
 
+				registration_type = challenge.registration_type
 				user = User.objects.create_user(
 					username=challenge.email,
 					email=challenge.email,
@@ -674,13 +697,16 @@ class GoogleRegistrationCompleteView(APIView):
 				user.google_sub = challenge.google_sub
 				user.google_picture_url = challenge.google_picture_url
 				user.is_verified = True
-				user.save(update_fields=['google_sub', 'google_picture_url', 'is_verified'])
+				user.account_type = registration_type
+				user.save(update_fields=['google_sub', 'google_picture_url', 'is_verified', 'account_type'])
 				challenge.delete()
 		except GoogleRegistrationChallenge.DoesNotExist:
 			return Response({'detail': 'This verification session has expired.'}, status=status.HTTP_410_GONE)
 		except IntegrityError:
 			return email_conflict_response()
-		return auth_response(user, status.HTTP_201_CREATED)
+		response = auth_response(user, status.HTTP_201_CREATED)
+		response.data['registration_type'] = registration_type
+		return response
 
 
 class MeView(APIView):
@@ -741,6 +767,9 @@ class RentalShopApplicationView(APIView):
 					reviewed_at=None,
 					review_notes='',
 				)
+				if owner.account_type != 'RENTAL_SHOP':
+					owner.account_type = 'RENTAL_SHOP'
+					owner.save(update_fields=['account_type'])
 		except IntegrityError:
 			return Response({'detail': 'A shop application already exists for this account.'}, status=status.HTTP_409_CONFLICT)
 		return Response({'shop': RentalShopSerializer(shop).data}, status=status.HTTP_201_CREATED if is_new_application else status.HTTP_200_OK)
@@ -763,6 +792,25 @@ class MyRentalShopView(APIView):
 		serializer.is_valid(raise_exception=True)
 		shop = serializer.save()
 		return Response({'shop': RentalShopSerializer(shop).data})
+
+
+class RentalShopDocumentView(APIView):
+	permission_classes = [IsAuthenticated]
+
+	def get(self, request, shop_id):
+		shop = get_object_or_404(RentalShop.objects.select_related('owner'), pk=shop_id)
+		if shop.owner_id != request.user.pk and not is_platform_admin(request.user):
+			return Response({'detail': 'You do not have access to this registration document.'}, status=status.HTTP_403_FORBIDDEN)
+		if not shop.business_registration_document:
+			return Response({'detail': 'No registration document was uploaded.'}, status=status.HTTP_404_NOT_FOUND)
+		response = FileResponse(
+			shop.business_registration_document.open('rb'),
+			as_attachment=True,
+			filename=shop.business_registration_document.name.rsplit('/', 1)[-1],
+			content_type='application/octet-stream',
+		)
+		response['X-Content-Type-Options'] = 'nosniff'
+		return response
 
 
 class MyRentalShopLocationView(APIView):
@@ -932,7 +980,8 @@ class RentalShopReviewView(APIView):
 			shop.review_notes = notes.strip()
 			shop.save(update_fields=['approval_status', 'verified_by', 'reviewed_at', 'review_notes', 'updated_at'])
 			shop.owner.role = 'SHOP_OWNER' if action == RentalShop.ApprovalStatus.APPROVED else 'CUSTOMER'
-			shop.owner.save(update_fields=['role'])
+			shop.owner.account_type = 'RENTAL_SHOP'
+			shop.owner.save(update_fields=['role', 'account_type'])
 			approved = action == RentalShop.ApprovalStatus.APPROVED
 			RentalShopNotification.objects.create(
 				user=shop.owner,

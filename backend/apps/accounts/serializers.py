@@ -3,7 +3,15 @@ from rest_framework import serializers
 from .models import RentalShop, RentalShopNotification
 
 
+class PrivateShopDocumentField(serializers.FileField):
+    def to_representation(self, value):
+        if not value:
+            return None
+        return f'/api/auth/shops/{self.parent.instance.pk}/document/'
+
+
 class RentalShopSerializer(serializers.ModelSerializer):
+    business_registration_document = PrivateShopDocumentField(required=False)
     owner_name = serializers.SerializerMethodField()
     owner_email = serializers.EmailField(source='owner.email', read_only=True)
     verified_by_email = serializers.EmailField(source='verified_by.email', read_only=True)
@@ -14,7 +22,7 @@ class RentalShopSerializer(serializers.ModelSerializer):
             'id', 'shop_name', 'owner_name', 'owner_email', 'contact_number',
             'address', 'business_registration_number',
             'latitude', 'longitude',
-            'business_registration_details', 'approval_status', 'verified_by_email',
+            'business_registration_details', 'business_registration_document', 'approval_status', 'verified_by_email',
             'reviewed_at', 'review_notes', 'created_at', 'updated_at',
         ]
         read_only_fields = [
@@ -37,6 +45,11 @@ class RentalShopSerializer(serializers.ModelSerializer):
         value = value.strip()
         if not value:
             raise serializers.ValidationError('Enter the business registration number.')
+        return value
+
+    def validate_business_registration_document(self, value):
+        if value and value.size > 10 * 1024 * 1024:
+            raise serializers.ValidationError('The registration document must be 10 MB or smaller.')
         return value
 
     def validate_shop_name(self, value):
