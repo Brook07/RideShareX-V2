@@ -42,6 +42,7 @@ class ShopSummarySerializer(serializers.ModelSerializer):
 
 class VehicleSerializer(serializers.ModelSerializer):
     shop = ShopSummarySerializer(read_only=True)
+    distance_km = serializers.SerializerMethodField()
     shop_id = serializers.IntegerField(write_only=True, required=False, min_value=1)
     daily_price = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'), required=False)
     rental_price = serializers.DecimalField(source='daily_price', max_digits=10, decimal_places=2, min_value=Decimal('0.01'), required=False)
@@ -61,10 +62,21 @@ class VehicleSerializer(serializers.ModelSerializer):
             'id', 'name', 'brand', 'model', 'registration_number', 'category',
             'daily_price', 'rental_price', 'pricing_unit', 'fuel_type', 'transmission',
             'seating_capacity', 'description', 'specifications', 'is_active',
-            'is_available', 'shop', 'shop_id', 'images',
+            'is_available', 'shop', 'shop_id', 'images', 'distance_km',
             'uploaded_images', 'clear_images', 'created_at', 'updated_at',
         )
         read_only_fields = ('id', 'shop', 'images', 'created_at', 'updated_at')
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if 'shop_distances' not in self.context:
+            fields.pop('distance_km', None)
+        return fields
+
+    def get_distance_km(self, obj):
+        distances = self.context.get('shop_distances')
+        distance = distances.get(obj.shop_id) if distances is not None else None
+        return round(distance, 1) if distance is not None else None
 
     def validate_name(self, value):
         if not value.strip():

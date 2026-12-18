@@ -9,6 +9,7 @@ Customers discover vehicles, compare rental options, request bookings, pay appro
 - Email/password registration and password reset with email OTP verification; Google sign-in and registration are also implemented.
 - Rental-shop applications with staff review and approval.
 - Vehicle listings with photos, specifications, search, category and price filters, and availability filtering.
+- Optional location-based discovery with address/map selection, nearby vehicle recommendations, shop details, distance sorting, synchronized OpenStreetMap markers, and directions links.
 - Customer booking requests, owner accept/decline actions, booking history, and status-based dashboards.
 - Owner approval now moves bookings to an `approved` payment-pending state with a separate 15-minute deadline; an internal service confirms only a verified successful payment.
 - In-app booking notifications and best-effort booking email notifications.
@@ -20,6 +21,7 @@ Customer reviews are not implemented; the `reviews` Django app remains scaffoldi
 
 - Backend: Django, Django REST Framework, PostgreSQL, Simple JWT, and Gmail SMTP for OTP and booking email.
 - Frontend: React, Vite, JavaScript, and `@react-oauth/google` for Google sign-in.
+- Maps: Leaflet and React Leaflet with OpenStreetMap tiles; address lookup uses the configured geocoding provider.
 - Development API integration: Vite proxies `/api` requests to Django at `http://127.0.0.1:8000`.
 
 ## Booking and Payment Lifecycle
@@ -79,6 +81,9 @@ Names and purposes are based on `backend/config/settings.py`, `backend/.env.exam
 | `GOOGLE_OAUTH_CLIENT_ID` or `GOOGLE_CLIENT_ID` | Backend Google ID-token audience. |
 | `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | Gmail SMTP sender account and app password. |
 | `VITE_GOOGLE_CLIENT_ID` | Google OAuth client ID used by the React client. |
+| `VITE_OSM_TILE_URL`, `VITE_MAP_ATTRIBUTION` | Frontend map tile URL template and visible attribution. |
+| `GEOCODING_SEARCH_URL`, `GEOCODING_REVERSE_URL`, `GEOCODING_USER_AGENT` | Backend address lookup provider endpoints and identifying user-agent. |
+| `REDIS_URL` | Optional shared cache for geocoding response caching and global provider rate limiting in multi-worker deployments. |
 | `ESEWA_PRODUCT_CODE`, `ESEWA_SECRET_KEY` | Backend-only eSewa merchant code and signing key; use `EPAYTEST` and the official sandbox secret for local sandbox work. |
 | `ESEWA_FORM_URL`, `ESEWA_STATUS_URL` | eSewa ePay sandbox form and transaction-status endpoints. |
 | `ESEWA_STATUS_TIMEOUT` | Backend timeout in seconds for status verification requests. |
@@ -89,6 +94,8 @@ Use production-grade secret, host, cookie, and transport settings before any pro
 ## Documentation
 
 - [Documentation index](documentation/README.md)
+- [Location-based discovery (Phases 4–6)](documentation/PHASE-09-LOCATION-BASED-DISCOVERY.md)
+- [Location-based discovery (Phase 7)](documentation/PHASE-10-LOCATION-BASED-DISCOVERY-PHASE-7.md)
 - [Project history](documentation/PROJECT_HISTORY.md)
 - [Google authentication and Gmail OTP guide](documentation/01_GOOGLE_AUTHENTICATION_AND_GMAIL_OTP.md)
 
@@ -96,7 +103,7 @@ The history index links to each phase document in chronological order.
 
 ## Verification and Limitations
 
-The repository includes Django tests for accounts, shop approval, vehicles, bookings, and payments, plus focused Vitest/React Testing Library coverage for payment-pending customer and owner UI states. The Phase 7 backend run discovered 67 tests but could not create its PostgreSQL test database because the configured database user lacks permission; only the three database-free eSewa signer tests ran in that earlier run. Phase 8 adds mocked API tests, but this environment could not run Django because the active Python environment has no Django installation. The current frontend suite has five passing tests, and its production build passes. Oxlint reports three existing warnings: effect warnings in CustomerBookings and OwnerBookingManager, plus the unused `CategoryFloatCards` component.
+The repository includes Django tests for accounts, shop approval, vehicles, bookings, and payments, plus focused Vitest/React Testing Library coverage. For location discovery, Django checks and three database-free geographic tests pass; eight focused location frontend tests pass. The full frontend run has one existing `OwnerBookingManager` failure (expected “Awaiting customer payment” heading missing; 12 other tests pass). A database-backed API test could not run because this workspace could not connect to PostgreSQL/create the test database. Lint passes with existing effect and ref warnings elsewhere, and the production build passes with Vite's main-chunk size advisory. See the [Phase 7 location guide](documentation/PHASE-10-LOCATION-BASED-DISCOVERY-PHASE-7.md) for exact verification limits.
 
 Booking lifecycle and payment-window expiry are reconciled during booking API requests; no background worker or scheduled job is configured. Notification refresh in the browser is periodic rather than push-based. No live eSewa sandbox transaction has been completed. Reviews, refunds, and deployment are not implemented or verified. See [Phase 7](documentation/PHASE-07-PAYMENT-FOUNDATION-AND-BOOKING-LIFECYCLE.md) and [Phase 8](documentation/PHASE-08-ESEWA-CHECKOUT-AND-VERIFICATION.md) for implementation details and test limitations.
 

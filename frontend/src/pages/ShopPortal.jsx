@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUpRight, CalendarClock, Plus } from 'lucide-react'
 import './ShopPortal.css'
 import VehicleManager from './VehicleManager.jsx'
 import OwnerBookingManager from './OwnerBookingManager.jsx'
+import ShopLocationManager from '../components/ShopLocationManager.jsx'
 import { LandingNavigation } from './LandingPage.jsx'
 
 const emptyShop = { shop_name: '', contact_number: '', address: '', business_registration_number: '', business_registration_details: '' }
@@ -12,7 +13,7 @@ async function request(path, accessToken, options = {}) {
   try {
     response = await fetch(path, {
       ...options,
-      headers: { Authorization: `Bearer ${accessToken}`, ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
+      headers: { Authorization: `Bearer ${accessToken}`, ...(options.body && !(options.body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}), ...options.headers },
     })
   } catch {
     throw new Error('Could not reach the RideShareX API. Make sure Django is running on port 8000.')
@@ -35,26 +36,57 @@ async function request(path, accessToken, options = {}) {
   return data
 }
 
-function ShopFields({ form, onChange }) {
+function ShopFields({ form, onChange, registrationDocument, onDocumentChange, requiredDocument, accessToken }) {
   return <div className="shop-fields">
     <label>Shop name<input required maxLength={150} value={form.shop_name} onChange={onChange('shop_name')} /></label>
     <label>Contact number<input required maxLength={20} type="tel" value={form.contact_number} onChange={onChange('contact_number')} /></label>
     <label>Business address<input required maxLength={255} value={form.address} onChange={onChange('address')} /></label>
     <label>Business registration number<input required maxLength={100} value={form.business_registration_number} onChange={onChange('business_registration_number')} /></label>
+    <label>Business registration document<input type="file" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" required={requiredDocument} onChange={(event) => onDocumentChange(event.target.files?.[0] || null)} /></label>
+    {registrationDocument && <small>Selected: {registrationDocument.name}</small>}{form.business_registration_document && <PrivateDocumentDownload path={form.business_registration_document} accessToken={accessToken} />}<small>PDF, JPG, or PNG · up to 10 MB</small>
     <label className="shop-details-field">Registration details<textarea rows={4} value={form.business_registration_details} onChange={onChange('business_registration_details')} placeholder="Add any additional registration information" /></label>
   </div>
+}
+
+function PrivateDocumentDownload({ path, accessToken, label = 'View uploaded registration document' }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function download() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const response = await fetch(path, { credentials: 'include', headers: { Authorization: `Bearer ${accessToken}` } })
+      if (!response.ok) throw new Error('The registration document could not be downloaded.')
+      const objectUrl = URL.createObjectURL(await response.blob())
+      const downloadLink = document.createElement('a')
+      const filename = response.headers.get('Content-Disposition')?.match(/filename="?([^";]+)"?/i)?.[1]
+      downloadLink.href = objectUrl
+      downloadLink.download = filename || 'business-registration-document'
+      downloadLink.click()
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+    } catch (downloadError) {
+      setError(downloadError.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <><button className="shop-document-download" type="button" onClick={download} disabled={busy}>{busy ? 'Downloading…' : label}</button>{error && <small role="alert">{error}</small>}</>
 }
 
 export default function ShopPortal({ user, accessToken, isAdmin = false, profileMode = false, onHome, onLogout, onUserUpdated, onSwitchAccount, navigate }) {
   const [shop, setShop] = useState(null)
   const [applications, setApplications] = useState([])
   const [form, setForm] = useState(emptyShop)
+  const [registrationDocument, setRegistrationDocument] = useState(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
-  const [dashboardView, setDashboardView] = useState('overview')
+  const [dashboardView, setDashboardView] = useState(() => new URLSearchParams(window.location.search).get('onboarding') === 'shop' ? 'apply' : 'overview')
   const [isProfileEditing, setIsProfileEditing] = useState(false)
   const [profileSaving, setProfileSaving] = useState(false)
   const [reviewingShopId, setReviewingShopId] = useState(null)
@@ -75,6 +107,7 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
           address: data.shop.address,
           business_registration_number: data.shop.business_registration_number,
           business_registration_details: data.shop.business_registration_details || '',
+          business_registration_document: data.shop.business_registration_document || '',
         } : emptyShop)
       }
     } catch (requestError) {
@@ -107,6 +140,14 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
     if (shop?.approval_status === 'approved' && dashboardView === 'apply') setDashboardView('overview')
   }, [dashboardView, shop?.approval_status])
 
+  useEffect(() => {
+    if (isAdmin || !shop) return
+    const role = shop.approval_status === 'approved' ? 'SHOP_OWNER' : 'CUSTOMER'
+    if (user.role !== role || user.shop_application_status !== shop.approval_status) {
+      onUserUpdated?.({ ...user, role, shop_application_status: shop.approval_status })
+    }
+  }, [isAdmin, onUserUpdated, shop, user])
+
   function onChange(field) {
     return (event) => setForm((current) => ({ ...current, [field]: event.target.value }))
   }
@@ -119,12 +160,27 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
     setNotice('')
     try {
       const resubmitting = shop?.approval_status === 'rejected'
+      const applicationData = new FormData()
+      Object.entries(form).forEach(([key, value]) => {
+        if (key !== 'business_registration_document') applicationData.append(key, value)
+      })
+      if (registrationDocument) applicationData.append('business_registration_document', registrationDocument)
       const data = await request(
         resubmitting ? '/api/auth/shops/application/' : shop ? '/api/auth/shops/me/' : '/api/auth/shops/application/',
         accessToken,
-        { method: resubmitting ? 'POST' : shop ? 'PATCH' : 'POST', body: JSON.stringify(form) },
+        { method: resubmitting ? 'POST' : shop ? 'PATCH' : 'POST', body: applicationData },
       )
       setShop(data.shop)
+      setForm({
+        shop_name: data.shop.shop_name,
+        contact_number: data.shop.contact_number,
+        address: data.shop.address,
+        business_registration_number: data.shop.business_registration_number,
+        business_registration_details: data.shop.business_registration_details || '',
+        business_registration_document: data.shop.business_registration_document || '',
+      })
+      setRegistrationDocument(null)
+      onUserUpdated?.({ ...user, shop_application_status: data.shop.approval_status })
       setIsEditing(false)
       setNotice(resubmitting ? 'Your updated application has been sent for review.' : shop ? 'Shop details saved.' : 'Your application has been submitted for review.')
     } catch (requestError) {
@@ -199,6 +255,7 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
         <div className="shop-application-list">{applications.map((application) => <article className="shop-application" key={application.id}>
           <div className="shop-application-title"><div><h2>{application.shop_name}</h2><p>{application.owner_name} · {application.owner_email}</p></div><span className="shop-status status-pending">Pending</span></div>
           <dl><div><dt>Contact</dt><dd>{application.contact_number}</dd></div><div><dt>Address</dt><dd>{application.address}</dd></div><div><dt>Registration</dt><dd>{application.business_registration_number}</dd></div></dl>
+          {application.business_registration_document && <PrivateDocumentDownload path={application.business_registration_document} accessToken={accessToken} label="View business registration document" />}
           {application.business_registration_details && <p className="shop-review-details">{application.business_registration_details}</p>}
           <div className="shop-review-actions"><button type="button" className="shop-approve" onClick={() => reviewShop(application.id, 'approved')} disabled={reviewingShopId !== null}>{reviewingShopId === application.id && reviewingAction === 'approved' ? <><span className="button-spinner" aria-hidden="true" /> Approving…</> : 'Approve shop'}</button><button type="button" className="shop-reject" onClick={() => reviewShop(application.id, 'rejected')} disabled={reviewingShopId !== null}>{reviewingShopId === application.id && reviewingAction === 'rejected' ? <><span className="button-spinner" aria-hidden="true" /> Rejecting…</> : 'Reject'}</button></div>
         </article>)}</div>
@@ -212,6 +269,7 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
         </section>}
         {shop && (profileMode || !approved) && <div className={`shop-status-banner status-${shop.approval_status}`}><span className="shop-status">{shop.approval_status}</span><span>{shop.approval_status === 'pending' ? 'Your application is waiting for review. This dashboard refreshes automatically after approval.' : shop.approval_status === 'rejected' ? 'Your application was declined. Update your details and submit it again.' : `Approved${shop.reviewed_at ? ` on ${new Date(shop.reviewed_at).toLocaleDateString()}` : ''}.`}</span></div>}
         {profileMode && approved && !isEditing && <section className="shop-business-profile"><div><p className="shop-eyebrow">RENTAL BUSINESS</p><h2>{shop.shop_name}</h2><p>{shop.address}</p><span>{shop.contact_number} · Registration {shop.business_registration_number}</span></div><button type="button" onClick={() => setIsEditing(true)}>Edit shop profile</button></section>}
+        {profileMode && approved && <ShopLocationManager accessToken={accessToken} />}
         {approved && !profileMode && !isEditing && dashboardView === 'overview' && <>
           <OwnerBookingManager accessToken={accessToken} onAddVehicle={() => setDashboardView('add')} onManageVehicles={() => setDashboardView('manage')} />
         </>}
@@ -222,7 +280,7 @@ export default function ShopPortal({ user, accessToken, isAdmin = false, profile
           {approved && profileMode && <div className="shop-form-heading"><p className="shop-eyebrow">BUSINESS DETAILS</p><h2>Edit shop profile</h2></div>}
           <div className={`shop-application-layout${profileMode ? ' shop-profile-layout' : ''}`}>
             <div className="shop-application-form-column">
-              <form className="shop-form" onSubmit={saveShop}><ShopFields form={form} onChange={onChange} /><div className="shop-form-actions"><button className="shop-submit" type="submit" disabled={saving}>{saving ? <><span className="button-spinner" aria-hidden="true" /> Saving…</> : shop?.approval_status === 'rejected' ? 'Resubmit application' : shop ? 'Save application details' : 'Submit for approval'}</button>{approved && <button className="shop-edit-cancel" type="button" disabled={saving} onClick={() => { setForm({ shop_name: shop.shop_name, contact_number: shop.contact_number, address: shop.address, business_registration_number: shop.business_registration_number, business_registration_details: shop.business_registration_details || '' }); setIsEditing(false) }}>Cancel</button>}</div></form>
+              <form className="shop-form" onSubmit={saveShop}><ShopFields form={form} accessToken={accessToken} onChange={onChange} registrationDocument={registrationDocument} onDocumentChange={setRegistrationDocument} requiredDocument={!shop?.business_registration_document} /><div className="shop-form-actions"><button className="shop-submit" type="submit" disabled={saving}>{saving ? <><span className="button-spinner" aria-hidden="true" /> Saving…</> : shop?.approval_status === 'rejected' ? 'Resubmit application' : shop ? 'Save application details' : 'Submit for approval'}</button>{approved && <button className="shop-edit-cancel" type="button" disabled={saving} onClick={() => { setForm({ shop_name: shop.shop_name, contact_number: shop.contact_number, address: shop.address, business_registration_number: shop.business_registration_number, business_registration_details: shop.business_registration_details || '', business_registration_document: shop.business_registration_document || '' }); setRegistrationDocument(null); setIsEditing(false) }}>Cancel</button>}</div></form>
               {shop?.review_notes && <p className="shop-review-details"><strong>Administrator notes:</strong> {shop.review_notes}</p>}
             </div>
             {!profileMode && <aside className="shop-partner-info">

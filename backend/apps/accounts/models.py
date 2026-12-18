@@ -1,12 +1,22 @@
 import uuid
 
 from django.contrib.auth.models import AbstractUser
+from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
+from .storage import PrivateShopDocumentStorage
+
 class User(AbstractUser):
 
+    ACCOUNT_TYPE_CHOICES = [
+        ('CUSTOMER', 'Customer'),
+        ('RENTAL_SHOP', 'Rental shop applicant'),
+    ]
+
     email = models.EmailField(unique=True)
+
+    account_type = models.CharField(max_length=16, choices=ACCOUNT_TYPE_CHOICES, default='CUSTOMER')
 
     google_sub = models.CharField(max_length=255, unique=True, null=True, blank=True)
 
@@ -38,6 +48,11 @@ class User(AbstractUser):
 
 
 class GoogleRegistrationChallenge(models.Model):
+    REGISTRATION_TYPE_CHOICES = [
+        ('CUSTOMER', 'Customer'),
+        ('RENTAL_SHOP', 'Rental shop owner'),
+    ]
+
     PURPOSE_CHOICES = [
         ('google_registration', 'Google registration'),
         ('email_registration', 'Email registration'),
@@ -49,6 +64,7 @@ class GoogleRegistrationChallenge(models.Model):
     google_sub = models.CharField(max_length=255, unique=True, null=True, blank=True)
     google_picture_url = models.URLField(max_length=500, blank=True)
     purpose = models.CharField(max_length=32, choices=PURPOSE_CHOICES, default='google_registration')
+    registration_type = models.CharField(max_length=16, choices=REGISTRATION_TYPE_CHOICES, default='CUSTOMER')
     name = models.CharField(max_length=150, blank=True)
     password_hash = models.CharField(max_length=128, blank=True)
     otp_hash = models.CharField(max_length=128)
@@ -74,8 +90,28 @@ class RentalShop(models.Model):
     )
     contact_number = models.CharField(max_length=20)
     address = models.CharField(max_length=255)
+    latitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+    )
+    longitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+    )
     business_registration_number = models.CharField(max_length=100)
     business_registration_details = models.TextField(blank=True)
+    business_registration_document = models.FileField(
+        upload_to='shop-documents/',
+        storage=PrivateShopDocumentStorage(),
+        blank=True,
+        validators=[FileExtensionValidator(['pdf', 'png', 'jpg', 'jpeg'])],
+    )
     approval_status = models.CharField(
         max_length=12,
         choices=ApprovalStatus.choices,
@@ -97,6 +133,7 @@ class RentalShop(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+        indexes = [models.Index(fields=['latitude', 'longitude'], name='shop_lat_lon_idx')]
 
     def __str__(self):
         return f'{self.shop_name} ({self.get_approval_status_display()})'

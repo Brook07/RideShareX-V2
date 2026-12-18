@@ -127,6 +127,8 @@
 .shop-application dt { margin-bottom: 4px; color: #65717d; font-size: 10px; }
 .shop-application dd { margin: 0; overflow-wrap: anywhere; font-size: 12px; font-weight: 600; }
 .shop-review-details { padding: 13px 15px; color: #65717d; background: #f4f5f3; font-size: 12px; line-height: 1.6; }
+.shop-document-download { align-self: flex-start; margin-top: 6px; padding: 0; border: 0; color: #31594e; background: transparent; font: inherit; font-size: 11px; font-weight: 650; text-align: left; text-decoration: underline; cursor: pointer; }
+.shop-document-download:disabled { opacity: .65; cursor: wait; }
 .shop-review-actions { display: flex; gap: 10px; margin-top: 20px; }
 .shop-reject { border: 1px solid #e4c9c4; color: #8f352d; background: #fff; }
 .shop-reject .button-spinner, .vehicle-delete-actions .button-spinner { border-color: rgb(143 53 45 / 28%); border-top-color: #8f352d; }
@@ -450,3 +452,33 @@
   .managed-vehicle-grid { grid-template-columns: minmax(0, 1fr); }
   .managed-vehicle-card-image { height: 210px; }
 }
+.shop-location-card { display: grid; gap: 16px; margin: 0 0 26px; padding: clamp(16px, 3vw, 24px); border: 1px solid #e1e9e0; border-radius: 16px; background: #fff; box-shadow: 0 10px 30px #183b2710; }
+.shop-location-card > header { display: flex; align-items: center; gap: 12px; }
+.shop-location-card > header h2 { margin: 0 0 4px; color: #183e31; font-size: 19px; }
+.shop-location-card > header p { margin: 0; color: #68786e; font-size: 12px; }
+.shop-location-icon { display: grid; width: 42px; height: 42px; flex: 0 0 42px; place-items: center; border-radius: 12px; color: #315f4d; background: #edf4e5; }
+.shop-location-search { display: grid; gap: 7px; }
+.shop-location-search label { color: #395849; font-size: 12px; font-weight: 650; }
+.shop-location-search > div { display: flex; gap: 8px; }
+.shop-location-search input { min-width: 0; min-height: 44px; flex: 1; padding: 0 12px; border: 1px solid #d8e2d9; border-radius: 8px; color: #233c31; font: inherit; }
+.shop-location-search input:focus { outline: 2px solid #b5d46c; border-color: #739b49; }
+.shop-location-address-label { display: grid; gap: 7px; color: #395849; font-size: 12px; font-weight: 650; }
+.shop-location-address-label input { min-width: 0; min-height: 42px; padding: 0 12px; border: 1px solid #d8e2d9; border-radius: 8px; color: #233c31; font: inherit; font-weight: 400; }
+.shop-location-address-label input:focus { outline: 2px solid #b5d46c; border-color: #739b49; }
+.shop-location-search button, .shop-location-footer > button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 15px; border: 0; border-radius: 8px; color: #183b2e; background: #cde580; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.shop-location-search button:disabled, .shop-location-footer > button:disabled { opacity: .55; cursor: not-allowed; }
+.shop-location-search button svg, .shop-location-footer > button svg { width: 16px; height: 16px; }
+.shop-location-results { display: grid; gap: 6px; margin: -6px 0 0; padding: 0; list-style: none; }
+.shop-location-results button { display: flex; width: 100%; align-items: start; gap: 8px; padding: 9px 10px; border: 1px solid #e4eae3; border-radius: 7px; color: #365448; background: #f8faf7; text-align: left; cursor: pointer; }
+.shop-location-results button svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.shop-location-results button span { font-size: 11px; line-height: 1.5; }
+.shop-location-feedback { margin: 0; color: #315d4e; font-size: 12px; }
+.shop-location-feedback.is-error { color: #a43f38; }
+.shop-location-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.shop-location-footer p { display: grid; gap: 4px; min-width: 0; margin: 0; color: #315849; font-size: 11px; }
+.shop-location-footer p strong { overflow-wrap: anywhere; font-weight: 600; }
+.shop-location-footer p span { color: #75827a; font-variant-numeric: tabular-nums; }
+.shop-location-attribution { color: #849087; font-size: 10px; }
+.location-spin { animation: location-spin 1s linear infinite; }
+@keyframes location-spin { to { transform: rotate(360deg); } }
+@media (max-width: 520px) { .shop-location-search > div { align-items: stretch; flex-direction: column; } .shop-location-footer { align-items: stretch; flex-direction: column; } .shop-location-footer > button { width: 100%; } }

@@ -22,12 +22,34 @@ from .models import GoogleRegistrationChallenge, User
 class AccountAuthTests(APITestCase):
 	password = 'DistinctHorse!739'
 
-	def register(self, email='rider@example.com'):
+	def register(self, email='rider@example.com', registration_type='CUSTOMER'):
 		return self.client.post(
 			'/api/auth/register/',
-			{'name': 'Taylor Morgan', 'email': email, 'password': self.password},
+			{'name': 'Taylor Morgan', 'email': email, 'password': self.password, 'registration_type': registration_type},
 			format='json',
 		)
+
+	def test_rental_shop_choice_survives_otp_without_granting_shop_owner_role(self):
+		pending = self.register(registration_type='RENTAL_SHOP')
+		self.assertEqual(pending.status_code, status.HTTP_202_ACCEPTED)
+		self.assertEqual(pending.data['registration_type'], 'RENTAL_SHOP')
+		challenge = GoogleRegistrationChallenge.objects.get(pk=pending.data['challenge_id'])
+		self.assertEqual(challenge.registration_type, 'RENTAL_SHOP')
+
+		verified = self.complete_email_registration(pending)
+		self.assertEqual(verified.status_code, status.HTTP_201_CREATED)
+		self.assertEqual(verified.data['registration_type'], 'RENTAL_SHOP')
+		user = User.objects.get(email='rider@example.com')
+		self.assertEqual(user.role, 'CUSTOMER')
+		self.assertEqual(user.account_type, 'RENTAL_SHOP')
+
+	def test_registration_rejects_unknown_account_type(self):
+		response = self.client.post('/api/auth/register/', {
+			'name': 'Taylor Morgan', 'email': 'rider@example.com', 'password': self.password,
+			'registration_type': 'ADMIN',
+		}, format='json')
+		self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+		self.assertIn('registration_type', response.data)
 
 	def test_registration_sends_otp_without_creating_user(self):
 		response = self.register()
@@ -298,7 +320,7 @@ class AccountAuthTests(APITestCase):
 	def google_otp(self):
 		return re.search(r'code is (\d{6})', mail.outbox[-1].body).group(1)
 
-	def start_google_registration(self, verify_token):
+	def start_google_registration(self, verify_token, registration_type='CUSTOMER'):
 		verify_token.return_value = {
 			'sub': 'google-subject-1',
 			'email': 'google@example.com',
@@ -307,9 +329,28 @@ class AccountAuthTests(APITestCase):
 		}
 		return self.client.post(
 			'/api/auth/google/',
-			{'credential': 'signed-id-token'},
+			{'credential': 'signed-id-token', 'registration_type': registration_type},
 			format='json',
 		)
+
+	@override_settings(GOOGLE_OAUTH_CLIENT_ID='test-client-id')
+	@patch('apps.accounts.views.id_token.verify_oauth2_token')
+	def test_google_shop_registration_choice_survives_otp_without_owner_privileges(self, verify_token):
+		start = self.start_google_registration(verify_token, registration_type='RENTAL_SHOP')
+		self.assertEqual(start.data['registration_type'], 'RENTAL_SHOP')
+
+		response = self.client.post('/api/auth/google/complete/', {
+			'challenge_id': start.data['challenge_id'],
+			'name': 'Google Rider',
+			'password': 'PrivateRide!943',
+			'otp': self.google_otp(),
+		}, format='json')
+
+		self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+		self.assertEqual(response.data['registration_type'], 'RENTAL_SHOP')
+		user = User.objects.get(email='google@example.com')
+		self.assertEqual(user.role, 'CUSTOMER')
+		self.assertEqual(user.account_type, 'RENTAL_SHOP')
 
 	@override_settings(GOOGLE_OAUTH_CLIENT_ID='test-client-id')
 	@patch('apps.accounts.views.id_token.verify_oauth2_token')

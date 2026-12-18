@@ -1,16 +1,19 @@
 from io import BytesIO
 import os
+from datetime import timedelta
 from tempfile import TemporaryDirectory
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from unittest.mock import patch
 from rest_framework import status
 from rest_framework.test import APIClient
 from PIL import Image
 
 from apps.accounts.models import RentalShop
+from apps.bookings.models import Booking
 
 from .models import Vehicle
 
@@ -242,3 +245,92 @@ class VehicleApiTests(TestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual([item['id'] for item in response.data], [available.pk])
+
+    def test_location_filter_returns_nearby_distance_and_excludes_unlocated_shops(self):
+        self.shop.latitude, self.shop.longitude = 27.7172, 85.324
+        self.shop.save(update_fields=['latitude', 'longitude', 'updated_at'])
+        self.other_shop.latitude, self.other_shop.longitude = 27.72, 85.324
+        self.other_shop.save(update_fields=['latitude', 'longitude', 'updated_at'])
+        nearby = Vehicle.objects.create(shop=self.shop, **self.vehicle_data(name='Near Civic'))
+        closer_shop_vehicle = Vehicle.objects.create(shop=self.other_shop, **self.vehicle_data(name='Close Civic'))
+        far_shop = self.make_shop(self.customer, 'Far Motors')
+        far_shop.latitude, far_shop.longitude = 27.9, 85.324
+        far_shop.save(update_fields=['latitude', 'longitude', 'updated_at'])
+        Vehicle.objects.create(shop=far_shop, **self.vehicle_data(name='Far Civic'))
+        unlocated_shop = self.make_shop(self.admin, 'Unlocated Motors')
+        Vehicle.objects.create(shop=unlocated_shop, **self.vehicle_data(name='Unlocated Civic'))
+
+        response = self.client.get('/api/vehicles/?latitude=27.7172&longitude=85.324&radius_km=5&sort=nearest')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in response.data], [nearby.pk, closer_shop_vehicle.pk])
+        self.assertEqual(response.data[0]['distance_km'], 0.0)
+
+    def test_location_filters_combine_with_existing_search_category_price_and_sort_filters(self):
+        self.shop.latitude, self.shop.longitude = 27.7172, 85.324
+        self.shop.save(update_fields=['latitude', 'longitude', 'updated_at'])
+        honda = Vehicle.objects.create(shop=self.shop, **self.vehicle_data(name='Civic', brand='Honda', daily_price='100'))
+        Vehicle.objects.create(shop=self.shop, **self.vehicle_data(name='Fit', brand='Honda', category='suv', daily_price='50'))
+        Vehicle.objects.create(shop=self.shop, **self.vehicle_data(name='Accord', brand='Honda', daily_price='500'))
+
+        response = self.client.get(
+            '/api/vehicles/?latitude=27.7172&longitude=85.324&radius_km=10&search=Honda&category=car&daily_price__lte=200&sort=price_asc'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in response.data], [honda.pk])
+        self.assertIn('distance_km', response.data[0])
+
+    def test_invalid_location_radius_and_nearest_sort_without_location_are_rejected(self):
+        for query in (
+            'latitude=91&longitude=85&radius_km=10',
+            'latitude=27&longitude=85&radius_km=0',
+            'latitude=nan&longitude=85&radius_km=10',
+            'sort=nearest',
+        ):
+            response = self.client.get(f'/api/vehicles/?{query}')
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_unavailable_listings_remain_hidden_unless_requested(self):
+        available = Vehicle.objects.create(shop=self.shop, **self.vehicle_data(name='Available Civic'))
+        unavailable = Vehicle.objects.create(shop=self.shop, is_available=False, **self.vehicle_data(name='Unavailable Civic'))
+        ordinary = self.client.get('/api/vehicles/')
+        inclusive = self.client.get('/api/vehicles/?include_unavailable=true&sort=price_asc')
+        self.assertEqual([item['id'] for item in ordinary.data], [available.pk])
+        self.assertEqual({item['id'] for item in inclusive.data}, {available.pk, unavailable.pk})
+
+    def test_public_shop_filter_returns_all_shop_vehicles_and_validates_id(self):
+        own = Vehicle.objects.create(shop=self.shop, **self.vehicle_data(name='Valley car'))
+        other = Vehicle.objects.create(shop=self.other_shop, **self.vehicle_data(name='Other car'))
+        unavailable = Vehicle.objects.create(shop=self.shop, is_available=False, **self.vehicle_data(name='Unavailable car'))
+
+        response = self.client.get(f'/api/vehicles/?shop_id={self.shop.pk}&include_unavailable=true')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual({item['id'] for item in response.data}, {own.pk, unavailable.pk})
+        self.assertNotIn(other.pk, {item['id'] for item in response.data})
+        self.assertEqual(self.client.get('/api/vehicles/?shop_id=nope').status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_rental_dates_exclude_conflicting_bookings(self):
+        reserved = Vehicle.objects.create(shop=self.shop, **self.vehicle_data(name='Reserved Civic'))
+        free = Vehicle.objects.create(shop=self.shop, **self.vehicle_data(name='Free Civic'))
+        now = timezone.now()
+        starts_at = now + timedelta(days=2)
+        ends_at = starts_at + timedelta(days=2)
+        Booking.objects.create(
+            customer=self.customer,
+            vehicle=reserved,
+            starts_at=starts_at,
+            ends_at=ends_at,
+            status=Booking.Status.CONFIRMED,
+            expires_at=now + timedelta(minutes=5),
+            quoted_price='100.00',
+        )
+
+        response = self.client.get('/api/vehicles/', {
+            'starts_at': (starts_at + timedelta(hours=1)).isoformat(),
+            'ends_at': (ends_at + timedelta(hours=1)).isoformat(),
+        })
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual([item['id'] for item in response.data], [free.pk])
