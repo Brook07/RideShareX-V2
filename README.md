@@ -97,6 +97,7 @@ Use production-grade secret, host, cookie, and transport settings before any pro
 - [Location-based discovery (Phases 4–6)](documentation/PHASE-09-LOCATION-BASED-DISCOVERY.md)
 - [Location-based discovery (Phase 7)](documentation/PHASE-10-LOCATION-BASED-DISCOVERY-PHASE-7.md)
 - [Project history](documentation/PROJECT_HISTORY.md)
+- [Cloud deployment guide](documentation/DEPLOYMENT-GUIDE.md) for Vercel, Railway, and Render.
 - [Google authentication and Gmail OTP guide](documentation/01_GOOGLE_AUTHENTICATION_AND_GMAIL_OTP.md)
 
 The history index links to each phase document in chronological order.

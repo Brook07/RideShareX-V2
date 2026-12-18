@@ -20,6 +20,7 @@ RideShareX V2 is a Django and React vehicle-rental marketplace. These documents 
    - [Location-based discovery: Phase 7](PHASE-10-LOCATION-BASED-DISCOVERY-PHASE-7.md)
 3. [Google authentication and Gmail OTP](01_GOOGLE_AUTHENTICATION_AND_GMAIL_OTP.md) for the current authentication flow and configuration details.
 4. The [root README](../README.md) for current features and local setup.
+5. [Cloud deployment guide](DEPLOYMENT-GUIDE.md) for Vercel, Railway, and Render setup.
 
 ## Integration Plans
 
