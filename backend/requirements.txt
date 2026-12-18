@@ -9,3 +9,4 @@ django-allauth
 requests
 djangorestframework-simplejwt
 google-auth
+gunicorn
