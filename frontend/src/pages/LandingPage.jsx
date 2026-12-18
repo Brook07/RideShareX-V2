@@ -19,7 +19,6 @@ const navigation = [
   { label: 'Home', href: '#home', icon: House },
   { label: 'Explore Vehicles', href: '/vehicles', icon: CarFront },
   { label: 'How It Works', href: '#how-it-works', icon: CalendarDays },
-  { label: 'Become a Partner', href: '/shop', icon: Store },
 ]
 const reveal = { hidden: { opacity: 0, y: 18 }, visible: { opacity: 1, y: 0 } }
 
@@ -38,11 +37,7 @@ export function LandingNavigation({ user, accessToken, onLogout, onSwitchAccount
   const closeProfile = () => setProfileOpen(false)
   const initials = (user?.name || user?.email || '?').split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
   const shopPath = '/shop'
-  const visibleNavigation = navigation.filter((item) => {
-    if (item.href !== '/shop' || !user) return true
-    if (user.role === 'SHOP_OWNER') return false
-    return user.is_staff || Boolean(user.shop_application_status)
-  })
+  const visibleNavigation = navigation
 
   return <header className="landing-header">
     <Brand inverse navigate={navigate} />
@@ -220,7 +215,7 @@ function LandingFooter({ navigate, user }) {
     <div className="landing-footer-main">
       <div className="landing-footer-brand-block"><Brand navigate={navigate} /><p>Making every journey easier with convenient vehicle rentals and trusted rental partners.</p></div>
       <div className="landing-footer-column"><h3>Explore</h3><a href="#home">Home</a><a href="/vehicles">Vehicles</a><a href="/vehicles">Vehicle categories</a><a href="#how-it-works">How it works</a></div>
-      {(!user || user.is_staff || user.role === 'SHOP_OWNER' || user.shop_application_status) && <div className="landing-footer-column"><h3>Partners</h3>{!user ? <><a href="/shop">Become a partner</a><a href="/signin">Rental shop login</a></> : user.is_staff ? <a href="/shop/admin">Review applications</a> : user.role === 'SHOP_OWNER' ? <a href="/shop">Shop dashboard</a> : <a href="/shop">Shop application</a>}</div>}
+      {(user?.is_staff || user?.role === 'SHOP_OWNER' || user?.shop_application_status) && <div className="landing-footer-column"><h3>Partners</h3>{user.is_staff ? <a href="/shop/admin">Review applications</a> : user.role === 'SHOP_OWNER' ? <a href="/shop">Shop dashboard</a> : <a href="/shop">Shop application</a>}</div>}
       <div className="landing-footer-column"><h3>Support</h3><a href="mailto:hello@ridesharex.com">Contact us</a><a href="mailto:hello@ridesharex.com?subject=RideShareX%20support">Ask a question</a></div>
       <div className="landing-footer-social"><h3>Share RideShareX</h3><div><a href={`https://www.facebook.com/sharer/sharer.php?u=${pageUrl}`} target="_blank" rel="noreferrer" aria-label="Share on Facebook"><UsersRound aria-hidden="true" /></a><a href={`https://twitter.com/intent/tweet?url=${pageUrl}&text=${shareText}`} target="_blank" rel="noreferrer" aria-label="Share on X"><ArrowUpRight aria-hidden="true" /></a><a href={`mailto:?subject=RideShareX&body=${shareText}%20${pageUrl}`} aria-label="Share by email"><Mail aria-hidden="true" /></a></div></div>
     </div>
